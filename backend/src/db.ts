@@ -1,5 +1,25 @@
+/**
+ * db.ts - MySQL connection and table setup.
+ *
+ * MySQL is the source of truth: every email, its status and its sender are stored here first.
+ * Redis only holds the timers. Tables:
+ *   users               who logged in with Google
+ *   senders             the Ethereal SMTP mailboxes (two per user, used round-robin)
+ *   emails              one row per recipient; status = scheduled | sending | sent | failed
+ *   slack_integrations  the Slack webhook each user connected
+ * migrate() runs on every start and only creates what is missing, so it is safe to repeat.
+ */
 import mysql from "mysql2/promise";
 import { config } from "./config";
+
+// TLS for managed MySQL. With a CA the server certificate is verified; without one the
+// connection is still encrypted, but the certificate is not checked.
+const ssl =
+  config.MYSQL_SSL !== "true"
+    ? undefined
+    : config.MYSQL_SSL_CA
+      ? { ca: config.MYSQL_SSL_CA.replace(/\\n/g, "\n"), rejectUnauthorized: true }
+      : { rejectUnauthorized: false };
 
 export const pool = mysql.createPool({
   host: config.MYSQL_HOST,
@@ -7,6 +27,7 @@ export const pool = mysql.createPool({
   user: config.MYSQL_USER,
   password: config.MYSQL_PASSWORD,
   database: config.MYSQL_DATABASE,
+  ssl,
   waitForConnections: true,
   connectionLimit: 20,
   timezone: "Z",
@@ -19,6 +40,7 @@ export async function migrate(): Promise<void> {
     port: config.MYSQL_PORT,
     user: config.MYSQL_USER,
     password: config.MYSQL_PASSWORD,
+    ssl,
   });
   await root.query(
     `CREATE DATABASE IF NOT EXISTS \`${config.MYSQL_DATABASE}\` CHARACTER SET utf8mb4`

@@ -1,3 +1,11 @@
+/**
+ * config.ts - every setting of the app, read once from environment variables.
+ *
+ * Nothing is hard-coded: ports, database/Redis addresses, the hourly limit, the minimum delay
+ * between emails and the worker concurrency all come from here, so the same code runs on a
+ * laptop and in the cloud. zod checks the values at start-up, so a typo fails loudly.
+ * Secrets (passwords, client secrets) live only in environment variables, never in git.
+ */
 import "dotenv/config";
 import { z } from "zod";
 
@@ -12,6 +20,9 @@ const schema = z.object({
   MYSQL_USER: z.string().default("root"),
   MYSQL_PASSWORD: z.string().default(""),
   MYSQL_DATABASE: z.string().default("email_scheduler"),
+  // Managed MySQL (e.g. Aiven) needs TLS: MYSQL_SSL=true, and MYSQL_SSL_CA=<CA certificate PEM> to verify it.
+  MYSQL_SSL: z.enum(["true", "false"]).default("false"),
+  MYSQL_SSL_CA: z.string().optional().default(""),
 
   REDIS_URL: z.string().default("redis://127.0.0.1:6379"),
   // Elasticsearch. Leave ES_URL empty to use the MySQL search fallback.

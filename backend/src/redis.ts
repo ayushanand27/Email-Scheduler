@@ -1,3 +1,10 @@
+/**
+ * redis.ts - Redis connection and the small atomic counters used for rate limiting.
+ *
+ * "Atomic" means Redis runs the whole step in one go, so two workers can never both take the
+ * last slot of an hour. That is why the hourly limit stays correct with many workers, which
+ * an in-memory counter could not do.
+ */
 import { Redis } from "ioredis";
 import { config } from "./config";
 

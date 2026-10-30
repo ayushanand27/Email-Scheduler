@@ -1,3 +1,10 @@
+/**
+ * queue.ts - the BullMQ queue that holds the delayed jobs (one job per email).
+ *
+ * A delayed job simply sleeps inside Redis until its time, then a worker picks it up. There is
+ * no cron anywhere. The job id equals the email id, so adding the same email twice does nothing
+ * (idempotent). Failed sends are retried 3 times with growing waits.
+ */
 import { Queue } from "bullmq";
 import { QUEUE_NAME } from "./config";
 import { createRedis } from "./redis";

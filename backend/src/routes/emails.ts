@@ -1,3 +1,13 @@
+/**
+ * routes/emails.ts - the email API used by the dashboard.
+ *
+ *   POST /api/emails/schedule   take subject, body, recipients, start time, delay and hourly limit;
+ *                               plan a send time for each recipient (timing.ts), save rows in MySQL,
+ *                               index them in Elasticsearch and add delayed jobs to the queue.
+ *   GET  /api/emails            list scheduled or sent emails
+ *   GET  /api/emails/counts     numbers shown next to the Scheduled / Sent tabs
+ *   GET  /api/emails/search     search through Elasticsearch (MySQL fallback)
+ */
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";

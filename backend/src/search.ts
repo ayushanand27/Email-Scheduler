@@ -1,3 +1,10 @@
+/**
+ * search.ts - Elasticsearch indexing and search for emails.
+ *
+ * Every scheduled email is indexed so the dashboard search box can find it by subject, body or
+ * address. Elasticsearch is "best effort": if it is not configured or is down, the app keeps
+ * working and falls back to a MySQL LIKE search, so search never blocks scheduling or sending.
+ */
 import { Client } from "@elastic/elasticsearch";
 import { config } from "./config";
 import { pool } from "./db";

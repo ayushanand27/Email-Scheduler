@@ -1,3 +1,12 @@
+/**
+ * slack.ts - Slack connection and the rate-limit alert.
+ *
+ * Flow: user clicks "Connect Slack" -> Slack's real OAuth page -> Slack calls /api/slack/callback
+ * -> we store the incoming-webhook URL for that user. When a sender reaches its hourly limit,
+ * notifyRateLimitHit() posts a real message to that channel. If Slack is not connected, nothing
+ * is sent and nothing breaks; connecting later starts the alerts without a redeploy.
+ * The OAuth "state" is a short-lived signed token, and the alert is sent once per sender per hour.
+ */
 import { Router } from "express";
 import jwt from "jsonwebtoken";
 import type { RowDataPacket } from "mysql2";

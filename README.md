@@ -1,5 +1,7 @@
 # ReachInbox Email Scheduler
 
+> **New to this project?** Read [`docs/START_HERE.md`](docs/START_HERE.md) first (plain language, no tech background needed). How it was deployed, and what went wrong on the way: [`docs/DEPLOYMENT_AND_LESSONS.md`](docs/DEPLOYMENT_AND_LESSONS.md).
+
 A production-style email scheduler and dashboard.
 
 - **Backend:** TypeScript, Express 5, BullMQ delayed jobs on Redis (no cron), MySQL, Elasticsearch, Bull Board, Ethereal SMTP, Slack OAuth.

@@ -1,3 +1,9 @@
+/**
+ * routes/senders.ts - the sender mailboxes of a user.
+ *
+ * Each user gets two Ethereal mailboxes on first login. Scheduled emails rotate across them, and
+ * the hourly limit is counted per sender (so two senders can send twice as many per hour).
+ */
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import type { RowDataPacket } from "mysql2";

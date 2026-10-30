@@ -1,3 +1,17 @@
+/**
+ * server.ts - the front door of the backend.
+ *
+ * Starts the Express web server and wires everything together:
+ *   - /health            tells monitors the service is up and which search engine is in use
+ *   - /auth/*            Google login (see auth.ts)
+ *   - /api/emails/*      schedule + list + search emails (routes/emails.ts)
+ *   - /api/senders/*     the Ethereal sender mailboxes (routes/senders.ts)
+ *   - /api/slack/*       connect Slack and send alerts (slack.ts)
+ *   - /admin/queues      Bull Board, the live view of the job queue
+ *   - everything else    serves the built React frontend (when STATIC_DIR exists)
+ * On boot it also creates the MySQL tables, rebuilds any missing jobs (reconcile.ts)
+ * and, unless RUN_WORKER=false, starts the worker that actually sends emails (worker.ts).
+ */
 import express from "express";
 import { existsSync } from "node:fs";
 import path from "node:path";

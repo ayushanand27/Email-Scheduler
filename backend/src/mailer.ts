@@ -1,3 +1,12 @@
+/**
+ * mailer.ts - sending mail through SMTP.
+ *
+ * Uses Ethereal (a fake SMTP service): mail is accepted and shown on a preview page but never
+ * delivered to a real inbox. createEtherealAccount() makes a throw-away mailbox; sendMail()
+ * sends through it and returns the preview link shown in the dashboard.
+ * Set MAIL_DRIVER=stub to skip the network (used in automated tests).
+ * Note: some free hosts block outbound SMTP ports (25/465/587); see docs/DEPLOYMENT_AND_LESSONS.md.
+ */
 import nodemailer, { type Transporter } from "nodemailer";
 import { config } from "./config";
 import { htmlToText } from "./text";

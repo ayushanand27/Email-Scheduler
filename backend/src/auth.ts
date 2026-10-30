@@ -1,3 +1,12 @@
+/**
+ * auth.ts - Google login and the session cookie.
+ *
+ * Real Google OAuth (no mock): /auth/google sends the browser to Google, Google returns to
+ * /auth/google/callback with a code, we exchange it, create or update the user and set a signed
+ * cookie (JWT). requireAuth() protects every API route. A random "state" cookie prevents
+ * login-forgery. The redirect address is built from BACKEND_URL, so that variable must be the
+ * public https address of the deployed app.
+ */
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { OAuth2Client } from "google-auth-library";
 import jwt from "jsonwebtoken";

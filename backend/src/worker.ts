@@ -1,3 +1,11 @@
+/**
+ * worker.ts - the part that actually sends emails, one job at a time.
+ *
+ * For every job it: (1) claims the email in MySQL so it can never be sent twice, (2) takes a slot
+ * in the sender's hourly window in Redis and, if the hour is full, moves the job to the next hour
+ * instead of failing it, (3) sends through SMTP and records the result.
+ * Concurrency and the minimum gap between sends are configurable (see config.ts).
+ */
 import { DelayedError, Worker, type Job } from "bullmq";
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import { config, QUEUE_NAME } from "./config";
