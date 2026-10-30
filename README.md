@@ -122,16 +122,47 @@ The end-to-end script starts the real server and checks the following:
 
 ## 2. Architecture
 
+### The big picture
+
+```mermaid
+flowchart LR
+    U["Browser<br/>(React app)"] -->|"schedule, list, search"| API["API server<br/>(Express)"]
+    API -->|"save every email<br/>(source of truth)"| DB[("MySQL")]
+    API -->|"one delayed job<br/>per email"| Q[["Queue in Redis<br/>(BullMQ)"]]
+    API -->|"index for search"| ES[("Elasticsearch")]
+    Q -->|"job is due"| W["Worker"]
+    W -->|"send the mail"| SMTP["Ethereal SMTP"]
+    W -->|"mark as sent"| DB
+    W <-->|"hourly counter<br/>per sender"| R[("Redis counters")]
+    W -.->|"limit reached"| SL["Slack channel"]
+    BB["Bull Board<br/>/admin/queues"] -.->|"watches"| Q
+    G["Google login"] -.-> API
 ```
-React (Vite)  ──►  Express API  ──►  MySQL   users · senders · emails · slack_integrations   (source of truth)
-                        │
-                        ├──►  BullMQ queue "email-send" on Redis   (one delayed job per email, jobId = email id)
-                        │            ▲
-                        │            └──  Worker(s): claim → hourly-limit check → SMTP send → mark sent
-                        ├──►  Elasticsearch index "emails"  (search; MySQL LIKE fallback)
-                        ├──►  Bull Board  /admin/queues  (live queue view, login required)
-                        └──►  Slack incoming webhook  (per user, stored after OAuth)
+
+In simple words: the API only **saves** the email and sets a timer for it. The worker is the one that
+**sends** it when the timer ends. MySQL remembers everything, Redis keeps the timers and the hourly counts.
+
+### What happens to one email
+
+```mermaid
+flowchart TD
+    A["You press Send in the app"] --> B["API saves the email in MySQL<br/>status = scheduled"]
+    B --> C["API adds a timer (delayed job) in Redis<br/>job id = email id"]
+    C --> D{"Time reached?"}
+    D -- "not yet" --> D
+    D -- "yes" --> E["Worker picks the job"]
+    E --> F{"Did this worker claim the row?<br/>(only one worker can)"}
+    F -- "no, someone else has it" --> Z1["Skip it (no double send)"]
+    F -- "yes" --> G{"Does the sender still have<br/>a free slot this hour?"}
+    G -- "yes" --> H["Send through SMTP"]
+    H --> I["Mark as sent in MySQL"]
+    G -- "no, limit reached" --> J["Move the job to the next hour<br/>(same order, nothing dropped)"]
+    J --> K["Send a message to Slack<br/>(only if Slack is connected)"]
+    J --> D
 ```
+
+If the server stops in the middle, nothing is lost: the timers are in Redis, and on the next start the server
+checks MySQL and puts back any timer that is missing (details below).
 
 ### How scheduling works
 `POST /api/emails/schedule` does the following:
