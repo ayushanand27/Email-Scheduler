@@ -21,8 +21,8 @@ export default function Compose() {
   const [uploaded, setUploaded] = useState<{ name: string; count: number } | null>(null);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
-  const [delay, setDelay] = useState(2);
-  const [hourly, setHourly] = useState(50);
+  const [delay, setDelay] = useState("2");
+  const [hourly, setHourly] = useState("50");
   const [maxHourly, setMaxHourly] = useState<number | null>(null);
   const [open, setOpen] = useState(false);
   const [when, setWhen] = useState<{ at: Date; label: string } | null>(null);
@@ -33,7 +33,7 @@ export default function Compose() {
   useEffect(() => {
     api.config().then((c) => {
       setMaxHourly(c.maxEmailsPerHourPerSender);
-      setHourly((h) => Math.min(h, c.maxEmailsPerHourPerSender));
+      setHourly((h) => String(Math.min(Number(h), c.maxEmailsPerHourPerSender)));
     }).catch(() => {});
     api.senders().then((s) => {
       setSenders(s);
@@ -70,14 +70,16 @@ export default function Compose() {
 
   async function schedule(at: Date) {
     setError("");
-    const plain = body.replace(/<[^>]*>/g, "").trim();
+    const plain = (new DOMParser().parseFromString(body, "text/html").body.textContent ?? "").trim();
     const all = typed ? Array.from(new Set([...recipients, ...extractEmails(typed)])) : recipients;
     if (all.length === 0) return fail("Add at least one recipient (type emails or upload a list).");
     if (!subject.trim()) return fail("Subject is required.");
     if (!plain) return fail("Write something in the body.");
     if (Number.isNaN(at.getTime())) return fail("Pick a valid date and time.");
-    if (!Number.isFinite(delay) || delay < 0) return fail("Delay between emails must be 0 or more seconds.");
-    if (!Number.isInteger(hourly) || hourly < 1) return fail("Hourly limit must be a whole number of at least 1.");
+    const delayNum = Number(delay);
+    const hourlyNum = Number(hourly);
+    if (delay.trim() === "" || !Number.isFinite(delayNum) || delayNum < 0) return fail("Delay between emails must be 0 or more seconds.");
+    if (hourly.trim() === "" || !Number.isInteger(hourlyNum) || hourlyNum < 1) return fail("Hourly limit must be a whole number of at least 1.");
 
     setBusy(true);
     try {
@@ -86,8 +88,8 @@ export default function Compose() {
         body,
         recipients: all,
         startTime: at.toISOString(),
-        delayBetweenSeconds: delay,
-        hourlyLimit: hourly,
+        delayBetweenSeconds: delayNum,
+        hourlyLimit: hourlyNum,
         senderId: senderId === ALL ? undefined : senderId,
       });
       const last = new Date(res.lastSendAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -219,7 +221,7 @@ export default function Compose() {
             Delay between 2 emails
             <input
               type="number" min={0} max={3600} value={delay} placeholder="00" title="Seconds between two emails"
-              onChange={(e) => setDelay(Number(e.target.value))} className={numBox}
+              onChange={(e) => setDelay(e.target.value)} className={numBox}
             />
           </label>
           <label className="flex items-center gap-4 text-[15px] text-slate-700">
@@ -227,7 +229,7 @@ export default function Compose() {
             <input
               type="number" min={1} max={maxHourly ?? undefined} value={hourly} placeholder="00"
               title={`Emails per hour, per sender${maxHourly ? ` (max ${maxHourly})` : ""}`}
-              onChange={(e) => setHourly(Number(e.target.value))} className={numBox}
+              onChange={(e) => setHourly(e.target.value)} className={numBox}
             />
           </label>
         </div>

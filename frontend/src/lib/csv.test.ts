@@ -15,4 +15,9 @@ describe("extractEmails", () => {
   it("returns an empty list when there are no addresses", () => {
     expect(extractEmails("hello world")).toEqual([]);
   });
+  it("stays fast on a huge file with no addresses", () => {
+    const start = Date.now();
+    expect(extractEmails("a".repeat(200_000))).toEqual([]);
+    expect(Date.now() - start).toBeLessThan(500);
+  });
 });

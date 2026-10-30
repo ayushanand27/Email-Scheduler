@@ -23,7 +23,9 @@ export function SlackConnect() {
   async function connect() {
     setBusy(true);
     try {
-      window.location.href = await api.slackConnectUrl();
+      const url = await api.slackConnectUrl();
+      if (!url.startsWith("https://slack.com/")) throw new Error("Unexpected Slack address, not redirecting.");
+      window.location.href = url;
     } catch (err) {
       toast("error", (err as Error).message);
       setBusy(false);

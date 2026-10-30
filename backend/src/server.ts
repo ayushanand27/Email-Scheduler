@@ -31,8 +31,13 @@ import { slackRouter } from "./slack";
 import { emailsRouter } from "./routes/emails";
 import { sendersRouter } from "./routes/senders";
 import { startWorker } from "./worker";
+import rateLimit from "express-rate-limit";
 
 const app = express();
+app.disable("x-powered-by"); // do not advertise "Express" to every visitor
+app.set("trust proxy", 1); // behind a cloud load balancer: use the real client IP
+// Basic protection for every route: at most API_RATE_LIMIT_PER_MIN requests a minute per IP.
+app.use(rateLimit({ windowMs: 60_000, limit: config.API_RATE_LIMIT_PER_MIN, standardHeaders: true, legacyHeaders: false }));
 app.use(cors({ origin: config.FRONTEND_URL, credentials: true }));
 app.use(express.json({ limit: "5mb" }));
 app.use(cookieParser());

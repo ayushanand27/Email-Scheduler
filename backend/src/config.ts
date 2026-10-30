@@ -17,6 +17,8 @@ const schema = z.object({
   // Comma-separated emails allowed to open the Bull Board (/admin/queues). Empty = any logged-in user
   // (fine for local use and demos). In production set it, so only operators see every user's jobs.
   ADMIN_EMAILS: z.string().optional().default(""),
+  // Requests per minute allowed from one IP address (basic abuse protection on every route).
+  API_RATE_LIMIT_PER_MIN: z.coerce.number().default(600),
 
   MYSQL_HOST: z.string().default("127.0.0.1"),
   MYSQL_PORT: z.coerce.number().default(3306),

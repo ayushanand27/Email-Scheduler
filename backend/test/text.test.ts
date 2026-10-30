@@ -11,4 +11,7 @@ describe("htmlToText", () => {
   it("leaves plain text alone", () => {
     expect(htmlToText("plain text")).toBe("plain text");
   });
+  it("does not leave a tag behind when tags are nested", () => {
+    expect(htmlToText("<<b>script>alert(1)<</b>/script>")).not.toContain("<script");
+  });
 });

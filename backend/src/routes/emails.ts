@@ -51,7 +51,7 @@ emailsRouter.post("/schedule", async (req, res) => {
   let skipped = 0;
   for (const raw of input.recipients) {
     const r = raw.trim().toLowerCase();
-    if (!EMAIL_RE.test(r) || seen.has(r)) {
+    if (r.length > 254 || !EMAIL_RE.test(r) || seen.has(r)) {
       skipped++;
       continue;
     }
