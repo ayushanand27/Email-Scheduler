@@ -51,6 +51,7 @@ export function RichEditor({ onChange }: { onChange: (html: string) => void }) {
 
   return (
     <div
+      role="presentation" /* click-to-focus is only a convenience; the real control is the textbox below */
       className="min-h-[520px] cursor-text rounded-2xl bg-[#fafafa] px-5 pb-6 pt-5"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) {
