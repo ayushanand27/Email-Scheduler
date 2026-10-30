@@ -36,9 +36,42 @@ import helmet from "helmet";
 
 const app = express();
 app.disable("x-powered-by"); // do not advertise "Express" to every visitor
-// Standard security headers (HSTS, no-sniff, clickjacking protection...). The Content-Security-Policy is
-// left off on purpose: the Bull Board page and the sandboxed email preview rely on inline code and styles.
-app.use(helmet({ contentSecurityPolicy: false }));
+// Standard security headers (HSTS, no-sniff, clickjacking protection...) plus a Content-Security-Policy.
+// The app itself gets a strict policy. The Bull Board page (/admin/queues) ships inline scripts and styles,
+// so it gets a looser (but still present) policy of its own.
+const fontStyles = "https://fonts.googleapis.com";
+const appCsp = helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'", fontStyles],
+      fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
+      imgSrc: ["'self'", "data:", "https:"],
+      connectSrc: ["'self'"],
+      frameSrc: ["'self'"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'", "https://accounts.google.com", "https://slack.com"],
+      frameAncestors: ["'self'"],
+    },
+  },
+});
+const boardCsp = helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "'unsafe-inline'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", "data:", "https:"],
+      connectSrc: ["'self'"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      frameAncestors: ["'self'"],
+    },
+  },
+});
+app.use((req, res, next) => (req.path.startsWith("/admin/queues") ? boardCsp : appCsp)(req, res, next));
 app.set("trust proxy", 1); // behind a cloud load balancer: use the real client IP
 // Basic protection for every route: at most API_RATE_LIMIT_PER_MIN requests a minute per IP.
 app.use(rateLimit({ windowMs: 60_000, limit: config.API_RATE_LIMIT_PER_MIN, standardHeaders: true, legacyHeaders: false }));

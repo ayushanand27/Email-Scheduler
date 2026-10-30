@@ -152,11 +152,11 @@ The full story is in `docs/DEPLOYMENT_AND_LESSONS.md`.
 
 Before the fixes: performance 91, accessibility 95, best practices 73, SEO 82.
 Fixed: security headers (helmet: HSTS, frame protection, no-sniff and more), a meta description, and a valid `robots.txt`.
-Not changed: a strict Content-Security-Policy (the Bull Board page and the email preview need inline code and styles; adding one could break them),
-and a few low-contrast text colours taken from the design. The deployed page is re-checked after the final image is published.
+Also added: a Content-Security-Policy (strict for the app; a looser one for the Bull Board page, which uses inline code). CodeQL and SonarCloud flagged the earlier "CSP off" setting.
+Not changed: a few low-contrast text colours taken from the design. The deployed page is re-checked after the final image is published.
 
 ## 9. Things we chose not to do, and why
 
-- Upgrading `zod` to the next major version, turning off npm install scripts, and adding a Content-Security-Policy: each could break a working build in the last hours; the risk is explained above.
+- Upgrading `zod` to the next major version and turning off npm install scripts: each could break a working build in the last hours; the risk is explained above.
 - Exactly-once over SMTP: not possible without provider keys; we shrank and documented the window instead.
 - A CSRF token, encrypted SMTP credentials, a Redis-backed API limiter and per-sender delays: sensible for a bigger system, listed in the README trade-offs.

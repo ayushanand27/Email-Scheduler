@@ -70,7 +70,7 @@ sender's credentials stored in the `senders` table.
 5. Put the client id and secret (*Basic Information*) in `SLACK_CLIENT_ID` and `SLACK_CLIENT_SECRET`, then restart the backend.
 6. In the dashboard click **Connect Slack**, pick a channel and allow. You return to the dashboard as connected.
 
-The OAuth `state` is a signed, short-lived token that carries the user id. Because of that, the callback works through the tunnel
+The OAuth `state` is a random one-time code stored in Redis for 10 minutes, mapped to the user id. Because of that, the callback works through the tunnel
 even though the login cookie lives on `localhost`.
 
 ### Using the API from Postman
