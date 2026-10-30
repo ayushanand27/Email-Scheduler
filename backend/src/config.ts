@@ -14,6 +14,9 @@ const schema = z.object({
   BACKEND_URL: z.string().default("http://localhost:4000"),
   FRONTEND_URL: z.string().default("http://localhost:5173"),
   JWT_SECRET: z.string().min(8).default("dev-secret-change-me"),
+  // Comma-separated emails allowed to open the Bull Board (/admin/queues). Empty = any logged-in user
+  // (fine for local use and demos). In production set it, so only operators see every user's jobs.
+  ADMIN_EMAILS: z.string().optional().default(""),
 
   MYSQL_HOST: z.string().default("127.0.0.1"),
   MYSQL_PORT: z.coerce.number().default(3306),

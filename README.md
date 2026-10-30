@@ -99,7 +99,7 @@ Other routes:
 | `GET /api/emails/counts` | counts for the sidebar |
 | `GET /api/senders` | list senders |
 | `GET /api/config` | server limits |
-| `GET /admin/queues` | Bull Board |
+| `GET /admin/queues` | Bull Board (log in with Google first; if `ADMIN_EMAILS` is set, only those emails may open it) |
 | `GET /health` | health check |
 
 ### Tests
@@ -302,4 +302,6 @@ On a free plan that sleeps when idle, jobs wait in Redis and are sent as soon as
 - **Hourly limit:** the limit is per sender. When two campaigns with different limits share a sender, each email is checked against its own campaign's limit on the shared counter.
 - **Bodies:** bodies are HTML from the editor. They are sent with a plain-text part and shown in a sandboxed iframe.
 - **Times:** stored in UTC. The compose form uses the browser's local time.
+- **Queue dashboard access:** the Bull Board shows every user's jobs. It needs a Google login, and in production set `ADMIN_EMAILS` (comma-separated) so only operators can open it. Left empty (local use and demos), any logged-in user can.
+- **Hosting and email ports:** some free web hosts block outbound SMTP ports (25/465/587), which Ethereal needs, so the live demo runs on a host that allows them. See `docs/DEPLOYMENT_AND_LESSONS.md`.
 - **Test-only switches:** `MAIL_DRIVER=stub` and `DEV_LOGIN=true` exist only for automated tests. Both are off by default.

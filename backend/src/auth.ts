@@ -153,3 +153,15 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
     res.status(401).json({ error: "Session expired" });
   }
 }
+
+/**
+ * Only for operator pages such as the Bull Board. If ADMIN_EMAILS is set, only those emails
+ * get in (everyone else sees 403). If it is empty, any logged-in user is allowed.
+ */
+export function requireAdmin(req: Request, res: Response, next: NextFunction) {
+  const admins = config.ADMIN_EMAILS.split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  if (admins.length > 0 && !admins.includes((req.user?.email ?? "").toLowerCase())) {
+    return res.status(403).send("Admins only");
+  }
+  next();
+}

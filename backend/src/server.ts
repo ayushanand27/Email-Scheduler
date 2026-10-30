@@ -23,7 +23,7 @@ import { ExpressAdapter } from "@bull-board/express";
 import { config } from "./config";
 import { migrate, pool } from "./db";
 import { redis } from "./redis";
-import { authRouter, requireAuth } from "./auth";
+import { authRouter, requireAdmin, requireAuth } from "./auth";
 import { emailQueue } from "./queue";
 import { reconcile } from "./reconcile";
 import { ensureIndex, searchEnabled } from "./search";
@@ -61,11 +61,12 @@ app.use("/api/emails", emailsRouter);
 app.use("/api/senders", sendersRouter);
 app.use("/api/slack", slackRouter);
 
-// Live BullMQ dashboard (real-time queue visibility). Requires a logged-in session.
+// Live BullMQ dashboard (real-time queue visibility). Requires a logged-in session, and, when
+// ADMIN_EMAILS is set, an admin email (the board shows every user's jobs).
 const boardAdapter = new ExpressAdapter();
 boardAdapter.setBasePath("/admin/queues");
 createBullBoard({ queues: [new BullMQAdapter(emailQueue)], serverAdapter: boardAdapter });
-app.use("/admin/queues", requireAuth, boardAdapter.getRouter());
+app.use("/admin/queues", requireAuth, requireAdmin, boardAdapter.getRouter());
 
 // Production: serve the built React app from the same origin (one URL, no cross-site cookies).
 const staticDir = path.resolve(process.cwd(), config.STATIC_DIR);
