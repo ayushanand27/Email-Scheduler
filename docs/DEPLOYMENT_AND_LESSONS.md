@@ -66,6 +66,17 @@ README and docs changes need no redeploy.
    that they are running before a demo. Free web hosts that sleep also stop the worker, which is why
    an always-on container is used.
 
+8. **Two deployments sharing one Redis and one MySQL steal each other's jobs.**
+   After moving from the first host to Azure, the old host was still running with the same Redis and
+   database. Its worker took jobs, could not reach the SMTP port, and left emails stuck on "Sending...".
+   When you move hosts, stop the old one (or give each deployment its own Redis and database).
+
+9. **On Azure Container Apps "Express", changed environment variables did not reach the running copy.**
+   Updating `BACKEND_URL` left the old value in use (Google login kept redirecting to `localhost`), and a
+   revision restart was not available. The reliable fix was to delete the app and create it again with the
+   right variables from the start (the deploy script does this in one go). Set the public address
+   variables at creation time.
+
 ## What we think is right
 
 - MySQL is the source of truth, Redis only holds timers, so losing Redis cannot lose emails.

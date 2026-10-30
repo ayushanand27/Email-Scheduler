@@ -4,6 +4,8 @@
 
 A production-style email scheduler and dashboard.
 
+**Live demo:** https://outbox-scheduler.agreeableglacier-6a4de57b.eastasia.azurecontainerapps.io (sign in with Google; a free-tier database may need a minute to wake up).
+
 - **Backend:** TypeScript, Express 5, BullMQ delayed jobs on Redis (no cron), MySQL, Elasticsearch, Bull Board, Ethereal SMTP, Slack OAuth.
 - **Frontend:** React 18, Vite, TypeScript and Tailwind CSS, built to the supplied Figma, with real Google login.
 
@@ -189,7 +191,7 @@ No cron and no polling loop: Redis keeps the delayed set and BullMQ moves each j
     duplicated and nothing restarts from scratch. This only matters if Redis lost data or the process died between the MySQL insert and the enqueue.
 - Emails whose time passed while the server was down are sent as soon as it is back. Future ones still go out at their planned time.
 
-### Idempotency (an email is never sent twice)
+### Idempotency (the same email is claimed only once)
 A worker first **claims** the row atomically:
 
 ```sql
@@ -271,7 +273,7 @@ Indexing is best effort: if Elasticsearch is down, scheduling and sending still 
 ## 4. Deploying (one URL)
 
 The `Dockerfile` builds the frontend and serves it from Express. The UI, the API and Bull Board then share one origin, so there
-are no cross-site cookie issues. Any Docker host works, for example a Render web service.
+are no cross-site cookie issues. Any Docker host that allows outbound SMTP (ports 587/465) works. The live demo runs on Azure Container Apps (see docs/DEPLOYMENT_AND_LESSONS.md). Many free hosts block those ports, so emails would hang there.
 
 You need these external services:
 
@@ -305,3 +307,5 @@ On a free plan that sleeps when idle, jobs wait in Redis and are sent as soon as
 - **Queue dashboard access:** the Bull Board shows every user's jobs. It needs a Google login, and in production set `ADMIN_EMAILS` (comma-separated) so only operators can open it. Left empty (local use and demos), any logged-in user can.
 - **Hosting and email ports:** some free web hosts block outbound SMTP ports (25/465/587), which Ethereal needs, so the live demo runs on a host that allows them. See `docs/DEPLOYMENT_AND_LESSONS.md`.
 - **Test-only switches:** `MAIL_DRIVER=stub` and `DEV_LOGIN=true` exist only for automated tests. Both are off by default.
+- **Basic abuse protection:** every route has a per-IP request limit (`API_RATE_LIMIT_PER_MIN`, default 600). This is separate from the email rate limit above. Login uses a `SameSite=Lax` httpOnly cookie and the API only accepts JSON, so a cross-site form cannot trigger a request with the cookie; a separate CSRF token was not added.
+- **Dependency alerts we accepted:** `zod` (a memory warning about huge constrained arrays; request bodies are capped at 5 MB), `uuid` (only affects callers that pass their own buffer, which we do not) and `esbuild` (development server only, not in the production image). Upgrading `zod` is a breaking change that was not worth the risk. `nodemailer` was upgraded to the latest version and checked against a real SMTP round trip.
