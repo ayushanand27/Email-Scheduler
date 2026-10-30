@@ -1,0 +1,48 @@
+import "dotenv/config";
+import { z } from "zod";
+
+const schema = z.object({
+  PORT: z.coerce.number().default(4000),
+  BACKEND_URL: z.string().default("http://localhost:4000"),
+  FRONTEND_URL: z.string().default("http://localhost:5173"),
+  JWT_SECRET: z.string().min(8).default("dev-secret-change-me"),
+
+  MYSQL_HOST: z.string().default("127.0.0.1"),
+  MYSQL_PORT: z.coerce.number().default(3306),
+  MYSQL_USER: z.string().default("root"),
+  MYSQL_PASSWORD: z.string().default(""),
+  MYSQL_DATABASE: z.string().default("email_scheduler"),
+
+  REDIS_URL: z.string().default("redis://127.0.0.1:6379"),
+  // Elasticsearch. Leave ES_URL empty to use the MySQL search fallback.
+  // ES_API_KEY (Elastic Cloud) or ES_USERNAME/ES_PASSWORD are optional.
+  ES_URL: z.string().optional().default(""),
+  ES_API_KEY: z.string().optional().default(""),
+  ES_USERNAME: z.string().optional().default(""),
+  ES_PASSWORD: z.string().optional().default(""),
+
+  GOOGLE_CLIENT_ID: z.string().optional().default(""),
+  GOOGLE_CLIENT_SECRET: z.string().optional().default(""),
+  SLACK_CLIENT_ID: z.string().optional().default(""),
+  SLACK_CLIENT_SECRET: z.string().optional().default(""),
+  // Slack only accepts https redirect URLs. Locally, point this at an https tunnel
+  // (e.g. https://<id>.trycloudflare.com/api/slack/callback). Defaults to BACKEND_URL.
+  SLACK_REDIRECT_URI: z.string().optional().default(""),
+
+  RUN_WORKER: z.enum(["true", "false"]).default("true"),
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).default(5),
+  MIN_DELAY_BETWEEN_EMAILS_MS: z.coerce.number().int().min(0).default(2000),
+  MAX_EMAILS_PER_HOUR_PER_SENDER: z.coerce.number().int().min(1).default(200),
+
+  // Local testing only: enables /auth/dev-login (never enable in production)
+  DEV_LOGIN: z.enum(["true", "false"]).default("false"),
+
+  MAIL_DRIVER: z.enum(["ethereal", "stub"]).default("ethereal"),
+
+  // Folder with the built frontend (frontend/dist). When it exists the API also serves the UI,
+  // so the whole app can run as one service on one URL.
+  STATIC_DIR: z.string().optional().default("../frontend/dist"),
+});
+
+export const config = schema.parse(process.env);
+export const QUEUE_NAME = "email-send";

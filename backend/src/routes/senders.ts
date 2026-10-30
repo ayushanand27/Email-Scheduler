@@ -1,0 +1,49 @@
+import { Router } from "express";
+import { randomUUID } from "node:crypto";
+import type { RowDataPacket } from "mysql2";
+import { pool } from "../db";
+import { createEtherealAccount } from "../mailer";
+import { requireAuth } from "../auth";
+
+export const sendersRouter = Router();
+sendersRouter.use(requireAuth);
+
+export interface SenderRow extends RowDataPacket {
+  id: string;
+  email: string;
+}
+
+async function createSender(userId: string): Promise<void> {
+  const acc = await createEtherealAccount();
+  await pool.query(
+    `INSERT INTO senders (id, user_id, email, smtp_host, smtp_port, smtp_user, smtp_pass)
+     VALUES (?,?,?,?,?,?,?)`,
+    [randomUUID(), userId, acc.email, acc.host, acc.port, acc.user, acc.pass]
+  );
+}
+
+/** Every user gets two Ethereal senders on first use, so "multiple senders" works out of the box. */
+export async function ensureSenders(userId: string): Promise<SenderRow[]> {
+  let [rows] = await pool.query<SenderRow[]>(
+    "SELECT id, email FROM senders WHERE user_id = ? ORDER BY created_at",
+    [userId]
+  );
+  if (rows.length === 0) {
+    await createSender(userId);
+    await createSender(userId);
+    [rows] = await pool.query<SenderRow[]>(
+      "SELECT id, email FROM senders WHERE user_id = ? ORDER BY created_at",
+      [userId]
+    );
+  }
+  return rows;
+}
+
+sendersRouter.get("/", async (req, res) => {
+  res.json({ senders: await ensureSenders(req.user!.id) });
+});
+
+sendersRouter.post("/", async (req, res) => {
+  await createSender(req.user!.id);
+  res.status(201).json({ senders: await ensureSenders(req.user!.id) });
+});

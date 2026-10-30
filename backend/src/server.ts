@@ -1,0 +1,100 @@
+import express from "express";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import cors from "cors";
+import cookieParser from "cookie-parser";
+import { createBullBoard } from "@bull-board/api";
+import { BullMQAdapter } from "@bull-board/api/bullMQAdapter";
+import { ExpressAdapter } from "@bull-board/express";
+import { config } from "./config";
+import { migrate, pool } from "./db";
+import { redis } from "./redis";
+import { authRouter, requireAuth } from "./auth";
+import { emailQueue } from "./queue";
+import { reconcile } from "./reconcile";
+import { ensureIndex, searchEnabled } from "./search";
+import { slackRouter } from "./slack";
+import { emailsRouter } from "./routes/emails";
+import { sendersRouter } from "./routes/senders";
+import { startWorker } from "./worker";
+
+const app = express();
+app.use(cors({ origin: config.FRONTEND_URL, credentials: true }));
+app.use(express.json({ limit: "5mb" }));
+app.use(cookieParser());
+
+app.get("/health", async (_req, res) => {
+  try {
+    await pool.query("SELECT 1");
+    await redis.ping();
+    res.json({ status: "ok", search: searchEnabled ? "elasticsearch" : "mysql-fallback" });
+  } catch (err) {
+    res.status(503).json({ status: "down", error: (err as Error).message });
+  }
+});
+
+app.use("/auth", authRouter);
+app.get("/api/me", requireAuth, (req, res) => res.json({ user: req.user }));
+// Limits the UI shows as defaults/maximums in the compose form.
+app.get("/api/config", requireAuth, (_req, res) =>
+  res.json({
+    maxEmailsPerHourPerSender: config.MAX_EMAILS_PER_HOUR_PER_SENDER,
+    minDelayBetweenEmailsMs: config.MIN_DELAY_BETWEEN_EMAILS_MS,
+    workerConcurrency: config.WORKER_CONCURRENCY,
+  })
+);
+app.use("/api/emails", emailsRouter);
+app.use("/api/senders", sendersRouter);
+app.use("/api/slack", slackRouter);
+
+// Live BullMQ dashboard (real-time queue visibility). Requires a logged-in session.
+const boardAdapter = new ExpressAdapter();
+boardAdapter.setBasePath("/admin/queues");
+createBullBoard({ queues: [new BullMQAdapter(emailQueue)], serverAdapter: boardAdapter });
+app.use("/admin/queues", requireAuth, boardAdapter.getRouter());
+
+// Production: serve the built React app from the same origin (one URL, no cross-site cookies).
+const staticDir = path.resolve(process.cwd(), config.STATIC_DIR);
+if (existsSync(path.join(staticDir, "index.html"))) {
+  app.use(express.static(staticDir));
+  app.get(/^\/(?!api\/|auth\/|admin\/|health).*/, (_req, res) =>
+    res.sendFile(path.join(staticDir, "index.html"))
+  );
+}
+
+app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error("[http]", err);
+  res.status(500).json({ error: "Internal server error" });
+});
+
+async function main() {
+  await migrate();
+  try {
+    await ensureIndex();
+  } catch (err) {
+    console.error("[search] could not prepare index:", (err as Error).message);
+  }
+  const { requeued } = await reconcile();
+  console.log(`[boot] reconcile re-checked ${requeued} scheduled emails`);
+
+  const worker = config.RUN_WORKER === "true" ? startWorker() : null;
+  const server = app.listen(config.PORT, () =>
+    console.log(`[boot] API on :${config.PORT} | worker=${worker ? "on" : "off"} | concurrency=${config.WORKER_CONCURRENCY}`)
+  );
+
+  const shutdown = async () => {
+    server.close();
+    await worker?.close(); // lets in-flight jobs finish; waiting/delayed jobs stay in Redis
+    process.exit(0);
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+}
+
+// Never let one bad promise take the scheduler down; log it instead.
+process.on("unhandledRejection", (err) => console.error("[process] unhandled rejection:", err));
+
+main().catch((err) => {
+  console.error("[boot] fatal:", err);
+  process.exit(1);
+});

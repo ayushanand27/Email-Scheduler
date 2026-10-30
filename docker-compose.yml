@@ -1,0 +1,29 @@
+services:
+  redis:
+    image: redis:7-alpine
+    # AOF = every write is logged to disk, so delayed jobs survive a Redis restart
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    ports: ["6379:6379"]
+    volumes: ["redis-data:/data"]
+
+  mysql:
+    image: mysql:8
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: email_scheduler
+    ports: ["3306:3306"]
+    volumes: ["mysql-data:/var/lib/mysql"]
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.4
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ports: ["9200:9200"]
+    volumes: ["es-data:/usr/share/elasticsearch/data"]
+
+volumes:
+  redis-data:
+  mysql-data:
+  es-data:

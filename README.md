@@ -1,0 +1,272 @@
+# ReachInbox Email Scheduler
+
+A production-style email scheduler and dashboard.
+
+- **Backend:** TypeScript, Express 5, BullMQ delayed jobs on Redis (no cron), MySQL, Elasticsearch, Bull Board, Ethereal SMTP, Slack OAuth.
+- **Frontend:** React 18, Vite, TypeScript and Tailwind CSS, built to the supplied Figma, with real Google login.
+
+```
+reachinbox-scheduler/
+├── backend/            Express API + BullMQ worker (TypeScript)
+│   ├── src/            config, db, redis, queue, worker, timing, auth, slack, search, routes/
+│   └── test/           unit tests (vitest) + end-to-end test on real Redis/MySQL
+├── frontend/           React + Vite + Tailwind (TypeScript)
+│   └── src/            pages/, components/, lib/
+├── samples/            leads-small.csv (5 leads), leads-1000.csv (load demo)
+├── docker-compose.yml  Redis (AOF on) + MySQL + Elasticsearch
+└── Dockerfile          one image: API + worker + built frontend
+```
+
+---
+
+## 1. Run it locally
+
+You need Node 20+ and Docker Desktop.
+
+```bash
+# 1) infrastructure: Redis (with AOF persistence), MySQL, Elasticsearch
+docker compose up -d
+
+# 2) backend (API + worker) on http://localhost:4000
+cd backend
+cp .env.example .env        # then fill GOOGLE_* (and SLACK_* for Slack)
+npm install
+npm run dev
+
+# 3) frontend on http://localhost:5173 (new terminal)
+cd frontend
+npm install
+npm run dev
+```
+
+Open **http://localhost:5173**. Use `localhost`, not `127.0.0.1`, so the login cookie is shared between ports 5173 and 4000.
+Vite proxies `/api`, `/auth` and `/admin` to the backend.
+
+To scale workers separately, set `RUN_WORKER=false` for the API and start any number of workers with `npm run worker`.
+Workers coordinate only through Redis and MySQL.
+
+### Ethereal Email (fake SMTP)
+There is nothing to set up. The first time a user logs in, the backend calls `nodemailer.createTestAccount()` twice and stores
+**two Ethereal sender mailboxes** for that user in MySQL. Every sent email gets a preview link
+("Open the delivered message on Ethereal" in the email detail view). You can also log in at https://ethereal.email with the
+sender's credentials stored in the `senders` table.
+
+### Google OAuth (login)
+1. Google Cloud Console → APIs & Services → Credentials → *Create OAuth client ID* → Web application.
+2. Authorized JavaScript origin: `http://localhost:5173`. Authorized redirect URI: `http://localhost:4000/auth/google/callback`.
+3. Put the client id and secret in `backend/.env` (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`).
+4. While the OAuth consent screen is in *Testing*, add your Google account as a test user.
+
+### Slack (rate-limit alerts)
+1. https://api.slack.com/apps → *Create New App* → From scratch.
+2. *OAuth & Permissions* → Bot Token Scopes → add **`incoming-webhook`**.
+3. Slack only accepts **https** redirect URLs. Locally, open an https tunnel to the backend, for example
+   `cloudflared tunnel --url http://localhost:4000` (or `ngrok http 4000`).
+4. Add `https://<tunnel-host>/api/slack/callback` under *Redirect URLs*, and put the same URL in `SLACK_REDIRECT_URI`.
+5. Put the client id and secret (*Basic Information*) in `SLACK_CLIENT_ID` and `SLACK_CLIENT_SECRET`, then restart the backend.
+6. In the dashboard click **Connect Slack**, pick a channel and allow. You return to the dashboard as connected.
+
+The OAuth `state` is a signed, short-lived token that carries the user id. Because of that, the callback works through the tunnel
+even though the login cookie lives on `localhost`.
+
+### Using the API from Postman
+Every `/api` route accepts the session either as the `session` cookie or as `Authorization: Bearer <token>`.
+To get the token, copy the `session` cookie value from the browser dev tools after logging in.
+
+```http
+POST http://localhost:4000/api/emails/schedule
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "subject": "Hello",
+  "body": "<p>Hi there</p>",
+  "recipients": ["a@example.com", "b@example.com"],
+  "startTime": "2026-10-30T10:00:00.000Z",
+  "delayBetweenSeconds": 2,
+  "hourlyLimit": 50
+}
+```
+
+Other routes:
+
+| Route | What it does |
+|---|---|
+| `GET /api/emails?view=scheduled\|sent&page=1` | list emails |
+| `GET /api/emails/search?view=…&q=…` | Elasticsearch search |
+| `GET /api/emails/counts` | counts for the sidebar |
+| `GET /api/senders` | list senders |
+| `GET /api/config` | server limits |
+| `GET /admin/queues` | Bull Board |
+| `GET /health` | health check |
+
+### Tests
+```bash
+cd backend && npm test            # unit tests: hour windows, schedule planning, overflow slots, html→text
+cd backend && npx tsx test/e2e.ts # end-to-end on real Redis + MySQL (mail stubbed); needs both running
+cd frontend && npm test           # CSV email extraction, preview text
+```
+
+The end-to-end script starts the real server and checks the following:
+- emails are sent;
+- the hourly cap holds;
+- over-limit emails are rescheduled, not dropped;
+- after a `SIGKILL` crash and restart, missed emails are sent exactly once and nothing is re-sent;
+- two campaigns sharing one sender are capped at runtime, with the overflow moved into ordered slots in the next window;
+- **exactly one** Slack message reaches a webhook that was connected while the server was already running;
+- the form limit is capped by the env limit;
+- Bearer auth works;
+- Bull Board requires login.
+
+---
+
+## 2. Architecture
+
+```
+React (Vite)  ──►  Express API  ──►  MySQL   users · senders · emails · slack_integrations   (source of truth)
+                        │
+                        ├──►  BullMQ queue "email-send" on Redis   (one delayed job per email, jobId = email id)
+                        │            ▲
+                        │            └──  Worker(s): claim → hourly-limit check → SMTP send → mark sent
+                        ├──►  Elasticsearch index "emails"  (search; MySQL LIKE fallback)
+                        ├──►  Bull Board  /admin/queues  (live queue view, login required)
+                        └──►  Slack incoming webhook  (per user, stored after OAuth)
+```
+
+### How scheduling works
+`POST /api/emails/schedule` does the following:
+1. Cleans the recipient list: trims, lowercases, removes invalid addresses and de-duplicates.
+2. **Plans a send time for every email** (`planSchedule` in `timing.ts`):
+   - It starts at `max(startTime, now)`.
+   - Each email is `delayBetweenSeconds` after the previous one.
+   - Emails go round-robin over the chosen sender(s).
+   - A sender never gets more than its hourly limit in one hour window. Overflow moves to the next window, keeping the order.
+   - It starts from the slots each sender has **already used this hour** (read from Redis), so a second campaign does not over-book a sender.
+3. Inserts the rows into MySQL in chunks of 500.
+4. Adds **one BullMQ delayed job per email** with `addBulk` in chunks of 500, `delay = sendTime - now` and **`jobId = email id`**.
+5. Indexes the emails in Elasticsearch.
+
+No cron and no polling loop: Redis keeps the delayed set and BullMQ moves each job to *waiting* when its time comes.
+
+### How persistence on restart works
+- BullMQ jobs live in Redis, not in the Node process. Redis runs with **AOF** (`appendonly yes`), so delayed jobs survive a Redis restart too.
+- MySQL is the source of truth. On every boot, `reconcile()` does two things:
+  - It releases rows stuck in `sending` for more than 2 minutes (the process died mid-send).
+  - It re-adds a job for every `scheduled` row. Because `jobId = email id`, BullMQ ignores jobs that already exist, so nothing is
+    duplicated and nothing restarts from scratch. This only matters if Redis lost data or the process died between the MySQL insert and the enqueue.
+- Emails whose time passed while the server was down are sent as soon as it is back. Future ones still go out at their planned time.
+
+### Idempotency (an email is never sent twice)
+A worker first **claims** the row atomically:
+
+```sql
+UPDATE emails SET status='sending', claimed_at=NOW(3), attempts=attempts+1
+ WHERE id=? AND (status='scheduled' OR (status='sending' AND claimed_at < NOW(3) - INTERVAL 2 MINUTE))
+```
+
+Only the worker that changes exactly one row may send. A row that is already `sent` is skipped. This makes retries, restarts,
+reconcile and many parallel workers safe. The Message-ID is derived from the email id.
+
+### How rate limiting and concurrency work
+
+| Control | Setting | How it is enforced |
+|---|---|---|
+| Worker concurrency | `WORKER_CONCURRENCY` (default 5) | BullMQ `Worker({ concurrency })`. Several sends run in parallel and overlap slow SMTP calls. The DB claim and the Redis Lua scripts keep parallel jobs safe. |
+| Minimum delay between sends | `MIN_DELAY_BETWEEN_EMAILS_MS` (**default 2000 = min 2 seconds between sends**) | BullMQ `limiter: { max: 1, duration }`. It is global for the queue and stored in Redis, so it holds across workers and instances. The compose form's "delay between emails" adds extra spacing on top. |
+| Emails per hour | `MAX_EMAILS_PER_HOUR_PER_SENDER` (default 200), and the compose form's "Hourly limit" (can only be lower) | **Per sender, per clock-hour window**, with a Redis counter `rl:{senderId}:{windowStart}`. A Lua script does `GET → compare → INCR → PEXPIRE` atomically, so any number of workers or instances share one correct count. Nothing is held in memory. |
+
+What happens when a sender's limit is reached:
+1. The send that uses the **last slot** of the hour triggers the Slack alert.
+2. A job that finds the window full is **not dropped or failed**:
+   - The row goes back to `scheduled`.
+   - The job takes a queue position from an atomic Redis counter (`rl-overflow:{sender}:{window}`).
+   - It is moved with `job.moveToDelayed()` + `DelayedError` into **the next window that still has room**. The first *limit* overflow jobs fill the next hour, the next ones the hour after that, and so on.
+   - Each job gets its own slot spaced by the minimum delay, so order is preserved and the jobs do not all wake up at once.
+3. If a send fails, its slot is given back, so a failed attempt does not use up the quota. BullMQ retries 3 times with exponential backoff, then the email is marked `failed`.
+
+Hour windows are UTC clock hours (`floor(now / 1h)`). For IST users a window therefore runs from hh:30 to hh:30.
+
+### Slack notification
+- **Connect Slack** starts the real OAuth v2 flow (`incoming-webhook` scope). The callback exchanges the code and stores the webhook URL, channel and team **per user** in MySQL.
+- The worker posts to that webhook **the moment** a sender's hourly limit is reached. The call is live and visible in the channel.
+- At most one message is sent per sender per hour window, using Redis `SET NX`.
+- If the user has not connected Slack, nothing is sent and nothing crashes.
+- The webhook is read from MySQL on every alert. Connecting, disconnecting or reconnecting works immediately, without a restart or redeploy.
+
+### Behaviour with 1000+ emails at the same time
+- Scheduling is one validated request: bulk inserts and `addBulk` in chunks of 500. A 1000-row CSV schedules in well under a second.
+- The planner spreads the emails over hour windows by sender limit and delay. The UI therefore shows real send times, and the worker almost never hits the limit at runtime.
+- Delayed jobs cost nothing while they wait. When they fire, the limiter keeps at least 2 s between sends and the per-sender counter caps every hour.
+- If several campaigns still collide on a sender at runtime, the overflow logic above pushes the extra jobs into ordered slots in later windows. Nothing is lost.
+- Lists are paginated on the server (15 per page) and the dashboard refreshes every 5 s.
+
+Use `samples/leads-1000.csv` to see this.
+
+### Search (Elasticsearch)
+Every email is indexed at schedule time. Its status, scheduled time and sent time are updated as it moves through the queue.
+The search box uses a `multi_match` over subject, recipient and body, filtered by user and tab, with fuzzy matching.
+Indexing is best effort: if Elasticsearch is down, scheduling and sending still work and search falls back to MySQL `LIKE`.
+
+---
+
+## 3. Features implemented
+
+| Area | Feature | Where |
+|---|---|---|
+| Backend | Schedule API, MySQL storage | `routes/emails.ts`, `db.ts` |
+| Backend | BullMQ delayed jobs, no cron | `queue.ts`, `worker.ts` |
+| Backend | Multiple Ethereal senders (2 per user, choose one or rotate) | `routes/senders.ts`, `mailer.ts` |
+| Backend | Persistence across restarts, reconcile on boot | `reconcile.ts`, Redis AOF |
+| Backend | Idempotency (atomic DB claim + `jobId = email id`) | `worker.ts`, `queue.ts` |
+| Backend | Configurable concurrency, 2 s min delay | `worker.ts`, `.env` |
+| Backend | Hourly limit per sender with Redis counters, overflow to next free window | `redis.ts`, `timing.ts`, `worker.ts` |
+| Backend | Slack OAuth + live alert on limit hit | `slack.ts` |
+| Backend | Elasticsearch indexing + search | `search.ts` |
+| Backend | Bull Board live dashboard (login required) | `server.ts` → `/admin/queues` |
+| Backend | Google OAuth with CSRF `state`, JWT session in an httpOnly cookie | `auth.ts` |
+| Frontend | Google login page | `pages/Login.tsx` |
+| Frontend | User name, email, avatar and logout | `components/Sidebar.tsx` |
+| Frontend | Scheduled / Sent tabs with counts, Compose button | `components/Sidebar.tsx` |
+| Frontend | Email lists with status, time, loading and empty states, pagination, search, 5 s live refresh | `pages/Dashboard.tsx`, `components/EmailList.tsx` |
+| Frontend | Email detail view (sandboxed HTML body, Ethereal link) | `components/EmailDetail.tsx` |
+| Frontend | Compose: From, To chips, CSV/TXT upload with detected count, subject, rich-text body, delay, hourly limit | `pages/Compose.tsx`, `components/RichEditor.tsx` |
+| Frontend | Send Later: presets or custom start time → **Schedule** | `components/SendLaterDialog.tsx` |
+| Frontend | Toasts for success and errors, Slack connect/disconnect, Bull Board link | `components/Toast.tsx`, `components/SlackConnect.tsx` |
+
+---
+
+## 4. Deploying (one URL)
+
+The `Dockerfile` builds the frontend and serves it from Express. The UI, the API and Bull Board then share one origin, so there
+are no cross-site cookie issues. Any Docker host works, for example a Render web service.
+
+You need these external services:
+
+| Service | Example | Env var |
+|---|---|---|
+| Redis | Redis Cloud free tier (persistent) | `REDIS_URL=rediss://default:<pass>@<host>:<port>` |
+| MySQL | Aiven for MySQL free tier | `MYSQL_*`, `MYSQL_SSL=true`, `MYSQL_SSL_CA` (Aiven's CA certificate) |
+| Elasticsearch | Elastic Cloud (trial) | `ES_URL`, `ES_API_KEY` |
+
+Set `BACKEND_URL` and `FRONTEND_URL` to the same public https URL. Set `SLACK_REDIRECT_URI` to `<url>/api/slack/callback`.
+Add `<url>/auth/google/callback` to the Google client.
+
+On a free plan that sleeps when idle, jobs wait in Redis and are sent as soon as the service wakes up.
+
+---
+
+## 5. Assumptions and trade-offs
+- **Figma:** the UI follows the Figma: login, sidebar with user card, Compose, Scheduled/Sent, list rows, email detail, full-page compose and the Send Later popup.
+  - The Figma shows name, email and avatar at the top of the sidebar, so that is the header.
+  - The Figma login also has an email/password form. The form is drawn, but only Google login works (the brief asks for real Google OAuth), so submitting it shows a short "not enabled" message.
+  - Attachments are not implemented. The paperclip in the compose header opens the recipient-list upload and shows how many lists were added.
+  - Star is a per-session marker. Archive and delete in the email view show a "not available in this demo" message.
+- **Delivery guarantee:** at-least-once with a DB claim. If a process dies after the SMTP server accepted a message but before the
+  row is marked `sent`, the 2-minute stale-claim recovery can send that one email again. True exactly-once over SMTP needs
+  provider-side idempotency keys.
+- **Minimum delay:** the 2 s minimum delay is global for the queue (BullMQ limiter). That keeps it simple and safe across workers.
+  A per-sender delay would allow more parallel throughput across senders.
+- **Hourly limit:** the limit is per sender. When two campaigns with different limits share a sender, each email is checked against its own campaign's limit on the shared counter.
+- **Bodies:** bodies are HTML from the editor. They are sent with a plain-text part and shown in a sandboxed iframe.
+- **Times:** stored in UTC. The compose form uses the browser's local time.
+- **Test-only switches:** `MAIL_DRIVER=stub` and `DEV_LOGIN=true` exist only for automated tests. Both are off by default.

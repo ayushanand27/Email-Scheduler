@@ -1,0 +1,14 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.rich:empty::before {
+  content: attr(data-placeholder);
+  color: #94a3b8;
+  pointer-events: none;
+}
+.rich ul { list-style: disc; padding-left: 1.25rem; }
+.rich ol { list-style: decimal; padding-left: 1.25rem; }
+.rich h3 { font-size: 1.1rem; font-weight: 600; }
+.rich a { color: #008f35; text-decoration: underline; }
+.rich blockquote { border-left: 3px solid #cbd5e1; margin: 0.5rem 0; padding-left: 1rem; color: #475569; }
