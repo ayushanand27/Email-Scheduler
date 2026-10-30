@@ -12,14 +12,14 @@
 import mysql from "mysql2/promise";
 import { config } from "./config";
 
-// TLS for managed MySQL. With a CA the server certificate is verified; without one the
-// connection is still encrypted, but the certificate is not checked.
+// TLS for managed MySQL. The server certificate is always verified: against the CA you give in
+// MYSQL_SSL_CA (managed providers such as Aiven), or against the system's trusted CAs if none is given.
 const ssl =
   config.MYSQL_SSL !== "true"
     ? undefined
     : config.MYSQL_SSL_CA
       ? { ca: config.MYSQL_SSL_CA.replace(/\\n/g, "\n"), rejectUnauthorized: true }
-      : { rejectUnauthorized: false };
+      : { rejectUnauthorized: true };
 
 export const pool = mysql.createPool({
   host: config.MYSQL_HOST,

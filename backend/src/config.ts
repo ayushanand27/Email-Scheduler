@@ -10,6 +10,7 @@ import "dotenv/config";
 import { z } from "zod";
 
 const schema = z.object({
+  NODE_ENV: z.string().default("development"),
   PORT: z.coerce.number().default(4000),
   BACKEND_URL: z.string().default("http://localhost:4000"),
   FRONTEND_URL: z.string().default("http://localhost:5173"),
@@ -61,4 +62,10 @@ const schema = z.object({
 });
 
 export const config = schema.parse(process.env);
+
+// In production the session secret must be set to something private. Failing at start-up is
+// better than quietly running with a secret that is printed in the source code.
+if (config.NODE_ENV === "production" && (config.JWT_SECRET === "dev-secret-change-me" || config.JWT_SECRET.length < 16)) {
+  throw new Error("JWT_SECRET must be set to a private value of at least 16 characters in production.");
+}
 export const QUEUE_NAME = "email-send";

@@ -140,7 +140,7 @@ export function startWorker(): Worker<EmailJobData> {
   });
   worker.on("failed", (job, err) => {
     if (err instanceof DelayedError) return;
-    console.error(`[worker] job ${job?.id} failed:`, err.message);
+    console.error("[worker] job %s failed: %s", job?.id, err.message);
   });
   worker.on("error", (err) => console.error("[worker] error:", err.message));
   return worker;

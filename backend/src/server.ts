@@ -32,9 +32,13 @@ import { emailsRouter } from "./routes/emails";
 import { sendersRouter } from "./routes/senders";
 import { startWorker } from "./worker";
 import rateLimit from "express-rate-limit";
+import helmet from "helmet";
 
 const app = express();
 app.disable("x-powered-by"); // do not advertise "Express" to every visitor
+// Standard security headers (HSTS, no-sniff, clickjacking protection...). The Content-Security-Policy is
+// left off on purpose: the Bull Board page and the sandboxed email preview rely on inline code and styles.
+app.use(helmet({ contentSecurityPolicy: false }));
 app.set("trust proxy", 1); // behind a cloud load balancer: use the real client IP
 // Basic protection for every route: at most API_RATE_LIMIT_PER_MIN requests a minute per IP.
 app.use(rateLimit({ windowMs: 60_000, limit: config.API_RATE_LIMIT_PER_MIN, standardHeaders: true, legacyHeaders: false }));

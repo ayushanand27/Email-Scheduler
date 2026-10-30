@@ -21,6 +21,7 @@
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.2",
     "google-auth-library": "^9.15.0",
+    "helmet": "^8.3.0",
     "ioredis": "^5.4.2",
     "jsonwebtoken": "^9.0.2",
     "mysql2": "^3.11.5",

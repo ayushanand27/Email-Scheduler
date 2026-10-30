@@ -53,6 +53,11 @@ export function EmailList({
               <span className="font-medium">{e.subject}</span>
               <span className="text-slate-400"> - {htmlToPreview(e.body)}</span>
             </span>
+            {view === "sent" && (
+              <span className="hidden w-36 shrink-0 text-right text-[13px] text-slate-500 md:block" title="Sent time">
+                {e.sentAt ? new Date(e.sentAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "-"}
+              </span>
+            )}
           </button>
           <button
             onClick={() => toggleStar(e.id)}

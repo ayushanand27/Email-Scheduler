@@ -17,4 +17,6 @@ COPY backend/tsconfig.json ./
 COPY --from=web /app/frontend/dist /app/frontend/dist
 ENV NODE_ENV=production PORT=4000 STATIC_DIR=../frontend/dist
 EXPOSE 4000
+# Do not run as root inside the container.
+USER node
 CMD ["npm", "start"]

@@ -160,6 +160,10 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
  */
 export function requireAdmin(req: Request, res: Response, next: NextFunction) {
   const admins = config.ADMIN_EMAILS.split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  // Closed by default in production: the board shows every user's jobs, so an operator must be named.
+  if (admins.length === 0 && config.NODE_ENV === "production") {
+    return res.status(403).send("Admin access is not configured (set ADMIN_EMAILS)");
+  }
   if (admins.length > 0 && !admins.includes((req.user?.email ?? "").toLowerCase())) {
     return res.status(403).send("Admins only");
   }

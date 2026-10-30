@@ -5,10 +5,11 @@
  * -> we store the incoming-webhook URL for that user. When a sender reaches its hourly limit,
  * notifyRateLimitHit() posts a real message to that channel. If Slack is not connected, nothing
  * is sent and nothing breaks; connecting later starts the alerts without a redeploy.
- * The OAuth "state" is a short-lived signed token, and the alert is sent once per sender per hour.
+ * The OAuth "state" is a random one-time code kept in Redis for 10 minutes (it cannot be replayed),
+ * and the alert is sent once per sender per hour.
  */
 import { Router } from "express";
-import jwt from "jsonwebtoken";
+import { randomBytes } from "node:crypto";
 import type { RowDataPacket } from "mysql2";
 import { config } from "./config";
 import { pool } from "./db";
@@ -20,11 +21,12 @@ export const slackRouter = Router();
 const redirectUri = () => config.SLACK_REDIRECT_URI || `${config.BACKEND_URL}/api/slack/callback`;
 
 /** Step 1: send the logged-in user to Slack's real authorize screen. */
-slackRouter.get("/connect", requireAuth, (req, res) => {
+slackRouter.get("/connect", requireAuth, async (req, res) => {
   if (!config.SLACK_CLIENT_ID) {
     return res.status(501).json({ error: "Slack is not configured on the server" });
   }
-  const state = jwt.sign({ uid: req.user!.id }, config.JWT_SECRET, { expiresIn: "10m" });
+  const state = randomBytes(24).toString("hex");
+  await redis.set(`slack-state:${state}`, req.user!.id, "EX", 600);
   const url = new URL("https://slack.com/oauth/v2/authorize");
   url.searchParams.set("client_id", config.SLACK_CLIENT_ID);
   url.searchParams.set("scope", "incoming-webhook");
@@ -39,7 +41,9 @@ slackRouter.get("/callback", async (req, res) => {
   const back = (flag: string) => res.redirect(`${config.FRONTEND_URL}/dashboard?slack=${flag}`);
   if (error || !code || !state) return back("denied");
   try {
-    const { uid } = jwt.verify(state, config.JWT_SECRET) as { uid: string };
+    // One-time: the state is deleted as it is read, so the same link cannot be used twice.
+    const uid = await redis.getdel(`slack-state:${state}`);
+    if (!uid) return back("failed");
     const resp = await fetch("https://slack.com/api/oauth.v2.access", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },

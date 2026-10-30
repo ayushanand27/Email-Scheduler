@@ -35,12 +35,27 @@ export async function ensureSenders(userId: string): Promise<SenderRow[]> {
     [userId]
   );
   if (rows.length === 0) {
-    await createSender(userId);
-    await createSender(userId);
-    [rows] = await pool.query<SenderRow[]>(
-      "SELECT id, email FROM senders WHERE user_id = ? ORDER BY created_at",
-      [userId]
-    );
+    // Two requests can arrive together on a first login. A MySQL named lock lets only one create the
+    // senders; the other waits, then sees them and creates nothing.
+    const conn = await pool.getConnection();
+    try {
+      await conn.query("SELECT GET_LOCK(?, 30)", [`senders:${userId}`]);
+      [rows] = await pool.query<SenderRow[]>(
+        "SELECT id, email FROM senders WHERE user_id = ? ORDER BY created_at",
+        [userId]
+      );
+      if (rows.length === 0) {
+        await createSender(userId);
+        await createSender(userId);
+        [rows] = await pool.query<SenderRow[]>(
+          "SELECT id, email FROM senders WHERE user_id = ? ORDER BY created_at",
+          [userId]
+        );
+      }
+    } finally {
+      await conn.query("SELECT RELEASE_LOCK(?)", [`senders:${userId}`]);
+      conn.release();
+    }
   }
   return rows;
 }

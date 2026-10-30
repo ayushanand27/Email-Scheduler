@@ -13,6 +13,9 @@ and what we changed. No passwords or keys appear here (they live only in environ
 | Queue / counters    | Redis Cloud (free 30 MB)             | Real Redis for BullMQ; eviction set to `noeviction` so jobs are never silently deleted |
 | Search              | Elastic Cloud (serverless)           | Real Elasticsearch; the app falls back to MySQL search if it is unreachable |
 
+Set `ADMIN_EMAILS` (the operators allowed to open the Bull Board) and a private `JWT_SECRET` in the production environment: the app refuses to
+start without the secret and keeps the Bull Board closed without the admin list.
+
 The container runs exactly **one** replica (min 1, max 1). Several workers would also be safe
 (locks and counters live in Redis/MySQL), but one is enough for this project.
 

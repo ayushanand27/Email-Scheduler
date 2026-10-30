@@ -1,6 +1,6 @@
 # ReachInbox Email Scheduler
 
-> **New to this project?** Read [`docs/START_HERE.md`](docs/START_HERE.md) first (plain language, no tech background needed). How it was deployed, and what went wrong on the way: [`docs/DEPLOYMENT_AND_LESSONS.md`](docs/DEPLOYMENT_AND_LESSONS.md).
+> **New to this project?** Read [`docs/START_HERE.md`](docs/START_HERE.md) first (plain language, no tech background needed). How it was deployed, and what went wrong on the way: [`docs/DEPLOYMENT_AND_LESSONS.md`](docs/DEPLOYMENT_AND_LESSONS.md). Every test, scan and review we ran, with results and decisions: [`docs/QUALITY_AND_TESTING.md`](docs/QUALITY_AND_TESTING.md).
 
 A production-style email scheduler and dashboard.
 
@@ -101,7 +101,7 @@ Other routes:
 | `GET /api/emails/counts` | counts for the sidebar |
 | `GET /api/senders` | list senders |
 | `GET /api/config` | server limits |
-| `GET /admin/queues` | Bull Board (log in with Google first; if `ADMIN_EMAILS` is set, only those emails may open it) |
+| `GET /admin/queues` | Bull Board (log in with Google first; if `ADMIN_EMAILS` is set, only those emails may open it; in production it stays closed until `ADMIN_EMAILS` is set) |
 | `GET /health` | health check |
 
 ### Tests
@@ -191,7 +191,7 @@ No cron and no polling loop: Redis keeps the delayed set and BullMQ moves each j
     duplicated and nothing restarts from scratch. This only matters if Redis lost data or the process died between the MySQL insert and the enqueue.
 - Emails whose time passed while the server was down are sent as soon as it is back. Future ones still go out at their planned time.
 
-### Idempotency (the same email is claimed only once)
+### Idempotency (protection against duplicate sends)
 A worker first **claims** the row atomically:
 
 ```sql
@@ -201,6 +201,12 @@ UPDATE emails SET status='sending', claimed_at=NOW(3), attempts=attempts+1
 
 Only the worker that changes exactly one row may send. A row that is already `sent` is skipped. This makes retries, restarts,
 reconcile and many parallel workers safe. The Message-ID is derived from the email id.
+
+**The one window that remains (and how it is kept small).** Plain SMTP cannot give true exactly-once delivery: if the process dies
+*after* the mail server accepted a message but *before* the row is marked `sent`, the same email could be claimed again after the
+2-minute stale-claim wait. To keep this rare, SMTP connect/greeting/socket timeouts are 10 s / 10 s / 30 s, so a send always ends
+well inside the 2-minute wait and a slow send is never picked up by a second worker. The row is marked `sent` straight after the
+send returns. A provider with idempotency keys would close the last gap.
 
 ### How rate limiting and concurrency work
 
@@ -304,8 +310,38 @@ On a free plan that sleeps when idle, jobs wait in Redis and are sent as soon as
 - **Hourly limit:** the limit is per sender. When two campaigns with different limits share a sender, each email is checked against its own campaign's limit on the shared counter.
 - **Bodies:** bodies are HTML from the editor. They are sent with a plain-text part and shown in a sandboxed iframe.
 - **Times:** stored in UTC. The compose form uses the browser's local time.
-- **Queue dashboard access:** the Bull Board shows every user's jobs. It needs a Google login, and in production set `ADMIN_EMAILS` (comma-separated) so only operators can open it. Left empty (local use and demos), any logged-in user can.
+- **Queue dashboard access:** the Bull Board shows every user's jobs. It needs a Google login and, in production (`NODE_ENV=production`), it is closed until `ADMIN_EMAILS` (comma-separated) names the operators who may open it. Outside production, with `ADMIN_EMAILS` empty, any logged-in user can (local use and demos).
+- **Secrets at start-up:** in production the app refuses to start if `JWT_SECRET` is missing, is the example value, or is shorter than 16 characters.
 - **Hosting and email ports:** some free web hosts block outbound SMTP ports (25/465/587), which Ethereal needs, so the live demo runs on a host that allows them. See `docs/DEPLOYMENT_AND_LESSONS.md`.
 - **Test-only switches:** `MAIL_DRIVER=stub` and `DEV_LOGIN=true` exist only for automated tests. Both are off by default.
 - **Basic abuse protection:** every route has a per-IP request limit (`API_RATE_LIMIT_PER_MIN`, default 600). This is separate from the email rate limit above. Login uses a `SameSite=Lax` httpOnly cookie and the API only accepts JSON, so a cross-site form cannot trigger a request with the cookie; a separate CSRF token was not added.
 - **Dependency alerts we accepted:** `zod` (a memory warning about huge constrained arrays; request bodies are capped at 5 MB), `uuid` (only affects callers that pass their own buffer, which we do not) and `esbuild` (development server only, not in the production image). Upgrading `zod` is a breaking change that was not worth the risk. `nodemailer` was upgraded to the latest version and checked against a real SMTP round trip.
+
+## 6. Quality, security and testing
+
+Everything below was run, the results were read critically, and each finding was either fixed or consciously accepted with a
+reason. The full log (what each tool found, what we changed, what we did not change and why) is in
+[`docs/QUALITY_AND_TESTING.md`](docs/QUALITY_AND_TESTING.md).
+
+| Layer | What | Where it runs |
+|---|---|---|
+| Unit tests | Hour windows, schedule planning, overflow slots, HTML to text, CSV email extraction (24 tests) | `npm test` in `backend/` and `frontend/` |
+| End-to-end test | 16 checks on real Redis and MySQL: sending, concurrency, hourly cap, overflow, crash with `SIGKILL` and restart, no double send, live Slack message, Bearer auth, Bull Board login | `npx tsx test/e2e.ts`, and in CI |
+| Continuous integration | Type checks, unit tests, frontend build, end-to-end test, secret scan of the whole git history, Docker image build | GitHub Actions, `.github/workflows/ci.yml` |
+| Static analysis | CodeQL (code scanning), SonarCloud (quality gate), Semgrep | GitHub checks on every push and pull request; Semgrep by hand |
+| Dependencies and secrets | Dependabot alerts and security updates, GitHub secret push protection, Gitleaks, Trivy, `npm audit` | GitHub settings; Gitleaks, Trivy by hand |
+| Code review | CodeRabbit on a pull request, three independent AI reviewers given the assignment and the whole code | pull request, by hand |
+| Live check | The deployed app on Azure: Google login, Slack connect, real sends, hourly limit with a real Slack alert, 1000-email list | see the log |
+| Front end quality | Lighthouse (performance, accessibility, best practices, SEO) | by hand |
+
+To repeat the checks yourself:
+
+```bash
+cd backend  && npm ci && npx tsc --noEmit && npm test
+cd frontend && npm ci && npx tsc --noEmit && npm test && npm run build
+docker compose up -d && cd backend && MYSQL_USER=root MYSQL_PASSWORD=root npx tsx test/e2e.ts   # needs Linux or macOS (uses pkill)
+docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest detect --source /repo -v
+docker run --rm -v "$PWD:/src" aquasec/trivy:latest fs /src --scanners vuln,secret,misconfig
+docker run --rm -v "$PWD:/src" semgrep/semgrep semgrep --config auto /src
+```
+

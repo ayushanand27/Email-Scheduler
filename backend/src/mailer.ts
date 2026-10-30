@@ -47,9 +47,14 @@ function transportFor(acc: SmtpAccount): Transporter {
         : nodemailer.createTransport({
             host: acc.host,
             port: acc.port,
-            secure: false,
+            secure: acc.port === 465, // port 465 = TLS from the first byte; 587 upgrades with STARTTLS
             auth: { user: acc.user, pass: acc.pass },
             pool: true,
+            // A send must finish or fail quickly, well inside the 2-minute stale-claim window
+            // (otherwise a slow send could be picked up by a second worker).
+            connectionTimeout: 10_000,
+            greetingTimeout: 10_000,
+            socketTimeout: 30_000,
           });
     transports.set(key, t);
   }
