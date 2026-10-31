@@ -128,6 +128,11 @@ The end-to-end script starts the real server and checks the following:
 
 ### The big picture
 
+<p align="center"><img src="docs/img/architecture.png" alt="Architecture: browser, API, Redis queue and counters, worker, MySQL, Elasticsearch, Ethereal and Slack" width="100%"></p>
+
+<details>
+<summary>Text version of the diagram (Mermaid)</summary>
+
 ```mermaid
 flowchart LR
     U["Browser<br/>(React app)"] -->|"schedule, list, search"| API["API server<br/>(Express)"]
@@ -143,10 +148,18 @@ flowchart LR
     G["Google login"] -.-> API
 ```
 
+</details>
+
+
 In simple words: the API only **saves** the email and sets a timer for it. The worker is the one that
 **sends** it when the timer ends. MySQL remembers everything, Redis keeps the timers and the hourly counts.
 
 ### What happens to one email
+
+<p align="center"><img src="docs/img/email-flow.png" alt="What happens to one email, from Send to Sent" width="100%"></p>
+
+<details>
+<summary>Text version of the diagram (Mermaid)</summary>
 
 ```mermaid
 flowchart TD
@@ -164,6 +177,9 @@ flowchart TD
     J --> K["Send a message to Slack<br/>(only if Slack is connected)"]
     J --> D
 ```
+
+</details>
+
 
 If the server stops in the middle, nothing is lost: the timers are in Redis, and on the next start the server
 checks MySQL and puts back any timer that is missing (details below).
