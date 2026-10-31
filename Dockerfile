@@ -4,14 +4,14 @@
 FROM node:20-alpine AS web
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
-RUN npm ci
+RUN npm ci --ignore-scripts
 COPY frontend/ ./
 RUN npm run build
 
 FROM node:20-alpine
 WORKDIR /app/backend
 COPY backend/package*.json ./
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev --ignore-scripts
 COPY backend/src ./src
 COPY backend/tsconfig.json ./
 COPY --from=web /app/frontend/dist /app/frontend/dist
