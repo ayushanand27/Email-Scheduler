@@ -58,4 +58,5 @@ Treat every claim as a lead: reproduce it before changing code.
 - GitHub Actions are pinned by version tag, not by commit hash (a supply-chain hardening step left for later).
 - One copy only while Redis is embedded. For several copies set `REDIS_URL` to a shared Redis.
 - Mail goes to Ethereal (fake inbox), so nothing is delivered to real people.
-- Anyone with a Google account can log in; there is no daily cap per user.
+- Anyone with a Google account can log in. Limits per user: 20,000 waiting emails, 5 sender mailboxes, 200,000-character bodies; there is no daily send cap or unsubscribe handling yet.
+- Delivery is at-least-once (a rare duplicate is possible if the database fails right after delivery); there is no session revocation; mailbox and Slack secrets are stored unencrypted in MySQL; email HTML is not sanitised.

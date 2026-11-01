@@ -25,7 +25,7 @@ reachinbox-scheduler/
 
 ## 1. Run it locally
 
-You need Node 20+ and Docker Desktop.
+You need Node 22+ and Docker Desktop.
 
 ```bash
 # 1) infrastructure: Redis (with AOF persistence), MySQL, Elasticsearch
@@ -343,9 +343,20 @@ per-sender limit window restarts.
 
 **Security checks (all run against the live app).** An OWASP ZAP baseline scan (`security-scan` workflow, runs weekly or by hand) passed 61 checks with 0 failures. Trivy on the final Docker image reports 1 medium finding (the `uuid` item below); Semgrep found no code issues. Manual probes confirmed: every API and queue-dashboard route returns 401 without a login, CORS only allows the app's own origin, no files leak through odd paths, all SQL uses placeholders, search text is sanitised, and email bodies render in a sandboxed frame under a strict Content-Security-Policy. After the scan, `Permissions-Policy` and `Cache-Control: no-store` (API, login, health) were added. Warnings left on purpose: *Cross-Origin-Embedder-Policy* (would block Google Fonts and profile pictures), *SRI on the Google Fonts stylesheet* (Google changes that file), and informational notes about caching of the static frontend files.
 
-**Dependencies.** Known vulnerabilities went from 9 + 9 (several critical, all in test/build tools) to 2 moderate in the backend and 2 moderate in the frontend, checked with `npm audit` on Node 20 (what Docker and CI use). The backend 2 are a `uuid` buffer-bounds issue inside Google's auth library; it only applies to a call form (`uuid(…, buf)`) the library does not use. The frontend 2 are in `react-router` 6.x; the fix is a major upgrade to 7.x, which is left out on purpose because it changes routing code and the app only uses plain client-side routes. `zod` was upgraded to 4.x (the real schema was re-tested: same error messages), and `vite`, `vitest` and `happy-dom` to versions that still run on Node 20.
+**Dependencies.** Known vulnerabilities went from 9 + 9 (several critical, all in test/build tools) to 2 moderate in the backend and 2 moderate in the frontend, checked with `npm audit`. The backend 2 are a `uuid` buffer-bounds issue inside Google's auth library; it only applies to a call form (`uuid(…, buf)`) the library does not use. The frontend 2 are in `react-router` 6.x; the fix is a major upgrade to 7.x, which is left out on purpose because it changes routing code and the app only uses plain client-side routes. `zod` was upgraded to 4.x (the real schema was re-tested: same error messages), and `vite`, `vitest` and `happy-dom` to versions that run on Node 20 and 22.
 
-**Tests.** 26 unit tests pass and `tsc --noEmit` is clean. Both deployment modes use the same code; only environment variables differ.
+**Review round (other AI models + fixes).** The code was reviewed by ChatGPT, DeepSeek and Grok and every claim was checked against the code. Real findings fixed:
+- *Stuck emails.* If Redis or MySQL failed right after an email was claimed, the retry skipped it and it stayed `sending`. The claim is now handed back on any failure before the send, and a safety-net reconcile also runs every 5 minutes (`RECONCILE_INTERVAL_MS`), not only at boot.
+- *Storage abuse.* One request could store a 5 MB body once per recipient. Now: body at most 200,000 characters, at most 100 MB stored per request, at most 20,000 waiting emails per user, JSON requests at most 1 MB, start date within one year, subjects on one line.
+- *Quota bypass.* A user could create unlimited sender mailboxes (each with its own hourly limit). Now 5 per user.
+- *Login.* `DEV_LOGIN` makes the server refuse to start in production; Google accounts must have a verified email; JWT verification is pinned to HS256; the Slack link can only be finished by the account that started it; the session cookie is `Secure` whenever `NODE_ENV=production`.
+- *Information leak.* `/health` returns only a generic status; details go to the server log.
+- Smaller: the marking of an email as sent is retried (a database blip after delivery no longer causes a second send), `sent_at` is indexed, first-login races are handled, Node 22 replaces the end-of-life Node 20.
+Claims checked and **rejected**: "Express 4 hangs on async errors" (the app is on Express 5) and "the last retry is skipped" (BullMQ 5 counts attempts from 0).
+
+**Accepted risks (documented, not hidden).** Delivery is at-least-once: if the SMTP server accepts a mail and the database then stays down for several seconds, a retry can send it twice. Mailbox passwords and Slack webhooks are stored as plain text in MySQL (the database needs its password and TLS). Logout clears the cookie but does not revoke a copied token (7-day expiry). Email HTML is not sanitised before sending (fine for the Ethereal fake inbox; sanitise before using a real SMTP provider). The minimum gap between sends and the hourly counters are per service, not per tenant.
+
+**Tests.** 26 backend and 6 frontend unit tests pass, `tsc --noEmit` is clean, and an end-to-end run (`backend/test/e2e.ts`) checks scheduling, the hourly limit, crash/restart with exactly-once sending, Slack alerts and login. Both deployment modes use the same code; only environment variables differ.
 
 ---
 
