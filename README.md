@@ -305,7 +305,7 @@ Two ways to run it. Both use the same image and only differ in environment varia
 | Web + worker | Azure Container Apps | Azure Container Apps |
 | MySQL | Azure Database for MySQL (flexible server) | Aiven free MySQL (`MYSQL_SSL_CA` = Aiven CA) |
 | Redis | Redis runs inside the same container: `EMBEDDED_REDIS=true` | Redis Cloud: `REDIS_URL=rediss://default:<pass>@<host>:<port>` |
-| Search | MySQL full-text index, ranked (`ES_URL` empty) | Elastic Cloud: `ES_URL`, `ES_API_KEY` |
+| Search | ZincSearch inside the same container: `EMBEDDED_ZINC=true` (MySQL full-text fallback) | Elastic Cloud: `ES_URL`, `ES_API_KEY` |
 | Outside services to watch | none | 3 (Aiven, Redis Cloud, Elastic Cloud) |
 
 Set `BACKEND_URL` and `FRONTEND_URL` to the same public https URL. Set `SLACK_REDIRECT_URI` to `<url>/api/slack/callback`.

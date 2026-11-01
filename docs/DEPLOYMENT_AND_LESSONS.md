@@ -1,5 +1,8 @@
 # Deployment, and what we learned doing it
 
+> **Note:** this page records the *first* deployment (Aiven MySQL, Redis Cloud, Elastic Cloud) and the lessons from it. The current deployment keeps everything inside Azure; see sections 4b and 4c of the main README.
+
+
 This is the honest story of putting the app on the internet: what we chose, what failed, why,
 and what we changed. No passwords or keys appear here (they live only in environment variables).
 

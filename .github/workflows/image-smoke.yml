@@ -47,4 +47,3 @@ jobs:
           docker exec app sh -c 'P=$(tr "\0" "\n" < /proc/1/environ | sed -n "s/^ES_PASSWORD=//p"); A=$(printf "app:%s" "$P" | base64); wget -q -O - --header "Authorization: Basic $A" --header "Content-Type: application/json" --post-data "{\"query\":{\"match_all\":{}}}" http://127.0.0.1:4080/es/emails/_search' 2>&1 | head -c 500; echo
           echo "--- memory"; docker stats --no-stream --format '{{.MemUsage}}' app
           echo "--- processes"; docker exec app ps | head -12
-# rerun
