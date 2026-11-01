@@ -341,6 +341,8 @@ per-sender limit window restarts.
 
 **Scaling out (free).** One copy is enough for this app. To run several copies, they must share one Redis (hourly limits and job timers). Point `REDIS_URL` at any shared Redis (for example the Redis Cloud free tier) and leave `EMBEDDED_REDIS` off; no code change is needed. Duplicate sends are blocked by the MySQL claim in either case.
 
+**Dependencies.** `npm audit` is at 0 vulnerabilities for the frontend and 2 moderate for the backend. Those 2 are a `uuid` buffer-bounds issue inside Google's auth library; it only applies to a call form (`uuid(…, buf)`) that the library does not use, and a fix needs a new release of that library. `zod` was upgraded to 4.x (validation tested with the real schema: same error messages).
+
 **Tests.** 26 unit tests pass and `tsc --noEmit` is clean. Both deployment modes use the same code; only environment variables differ.
 
 ---
