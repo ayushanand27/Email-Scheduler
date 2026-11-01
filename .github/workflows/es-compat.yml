@@ -31,3 +31,9 @@ jobs:
           ES_USERNAME: admin
           ES_PASSWORD: Complexpass#123
         run: npx tsx test/es-compat.ts
+      - name: Dump what Zinc holds (diagnosis)
+        if: always()
+        run: |
+          curl -s -u 'admin:Complexpass#123' -H 'Content-Type: application/json' localhost:4080/es/emails/_search -d '{"size":10,"query":{"match_all":{}}}' | head -c 3000; echo
+          curl -s -u 'admin:Complexpass#123' -H 'Content-Type: application/json' localhost:4080/es/emails/_search -d '{"query":{"bool":{"filter":[{"term":{"userId":"user-1"}},{"terms":{"status":["scheduled"]}}],"must":[{"multi_match":{"query":"lunch","fields":["subject^2","recipient","body"],"fuzziness":"AUTO"}}]}}}' | head -c 1500; echo
+          curl -s -u 'admin:Complexpass#123' -H 'Content-Type: application/json' localhost:4080/es/emails/_search -d '{"query":{"multi_match":{"query":"lunch","fields":["subject","body"]}}}' | head -c 1500; echo
