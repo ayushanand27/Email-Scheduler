@@ -7,6 +7,7 @@ A production-style email scheduler and dashboard.
 **Live demo:** https://outbox-scheduler.agreeableglacier-6a4de57b.eastasia.azurecontainerapps.io (sign in with Google). Everything runs inside one Azure service: web app, worker, MySQL and Redis. A monitor checks `/health` every 5 minutes and emails an alert if it fails. See section 4b for what changed after the first deployment.
 
 - **Backend:** TypeScript, Express 5, BullMQ delayed jobs on Redis (no cron), MySQL, Elasticsearch, Bull Board, Ethereal SMTP, Slack OAuth.
+- **Two modes, same code.** Locally (`docker-compose`) it runs with Redis (AOF) and Elasticsearch. The live Azure deployment uses embedded Redis and MySQL full-text search instead; MySQL stays the source of truth and rebuilds every timer on boot (section 4b).
 - **Frontend:** React 18, Vite, TypeScript and Tailwind CSS, built to the supplied Figma, with real Google login.
 
 ```
@@ -273,12 +274,12 @@ Indexing is best effort: if Elasticsearch is down, scheduling and sending still 
 | Backend | Schedule API, MySQL storage | `routes/emails.ts`, `db.ts` |
 | Backend | BullMQ delayed jobs, no cron | `queue.ts`, `worker.ts` |
 | Backend | Multiple Ethereal senders (2 per user, choose one or rotate) | `routes/senders.ts`, `mailer.ts` |
-| Backend | Persistence across restarts, reconcile on boot | `reconcile.ts`, Redis AOF |
+| Backend | Persistence across restarts, reconcile on boot and every 5 min | `reconcile.ts`, MySQL (plus Redis AOF locally) |
 | Backend | Idempotency (atomic DB claim + `jobId = email id`) | `worker.ts`, `queue.ts` |
 | Backend | Configurable concurrency, 2 s min delay | `worker.ts`, `.env` |
 | Backend | Hourly limit per sender with Redis counters, overflow to next free window | `redis.ts`, `timing.ts`, `worker.ts` |
 | Backend | Slack OAuth + live alert on limit hit | `slack.ts` |
-| Backend | Elasticsearch indexing + search | `search.ts` |
+| Backend | Search: Elasticsearch locally, MySQL full-text on Azure | `search.ts`, `searchQuery.ts` |
 | Backend | Bull Board live dashboard (login required) | `server.ts` → `/admin/queues` |
 | Backend | Google OAuth with CSRF `state`, JWT session in an httpOnly cookie | `auth.ts` |
 | Frontend | Google login page | `pages/Login.tsx` |
