@@ -8,6 +8,9 @@ Test your **own** copy. Attack scans (anything "active") go against a local copy
 | 26 unit tests (timing, mailer, search query, text) + 6 frontend tests | pass | `npm test` in `backend/` and `frontend/` |
 | OWASP ZAP baseline (passive) on the live app | 61 passed, 0 failed | Actions > `security-scan` |
 | CodeQL, secret scan, Sonar | in CI | `.github/workflows/ci.yml` |
+| Semgrep (OWASP, Node, TypeScript, secrets, Dockerfile rules), 67 files | 0 code findings; 13 notes about pinning GitHub Actions by tag | run locally |
+| Trivy on the repo | 3 medium (known `uuid` and `react-router`), 0 Dockerfile issues, 0 secrets | Actions > `trivy-scan` |
+| Trivy on the Docker image `v8` | 1 medium (known `uuid`). `v7` had 19 OS + 37 npm-tool findings; fixed by upgrading OS packages and removing npm from the final image | Actions > `trivy-scan` |
 | `npm audit` | 2 moderate backend, 2 moderate frontend (explained in README) | |
 | Login required on every API/queue route, CORS locked, no path leaks, SQL parameterised, sandboxed email view | pass | manual probes |
 | Real compose: schedule, send, Slack alert, search | pass | live app |
@@ -51,6 +54,8 @@ This app has no AI features, so prompt injection does not apply. Models can stil
 Treat every claim as a lead: reproduce it before changing code.
 
 ## 5. Known limits (honest list)
+- The database firewall allows "Azure services". Azure Container Apps on this plan has no fixed outbound address, so it can not be narrowed to the app without a paid network feature. The database still needs its password and a TLS connection.
+- GitHub Actions are pinned by version tag, not by commit hash (a supply-chain hardening step left for later).
 - One copy only while Redis is embedded. For several copies set `REDIS_URL` to a shared Redis.
 - Mail goes to Ethereal (fake inbox), so nothing is delivered to real people.
 - Anyone with a Google account can log in; there is no daily cap per user.
