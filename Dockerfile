@@ -1,14 +1,14 @@
 # One image = API + worker + built frontend, served from one URL.
 # Redis, MySQL and Elasticsearch are external (docker-compose locally, managed services in the cloud).
 
-FROM node:20-alpine AS web
+FROM node:22-alpine AS web
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
 RUN npm ci --ignore-scripts
 COPY frontend/ ./
 RUN npm run build
 
-FROM node:20-alpine
+FROM node:22-alpine
 # redis is only started when EMBEDDED_REDIS=true (see docker-entrypoint.sh)
 # upgrade OS packages to their patched versions, then add redis
 RUN apk upgrade --no-cache && apk add --no-cache redis

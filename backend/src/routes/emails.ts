@@ -25,11 +25,12 @@ import { htmlToText } from "../text";
 export const emailsRouter = Router();
 emailsRouter.use(requireAuth);
 
+const MAX_STORED_CHARS_PER_REQUEST = 100_000_000; // about 100 MB of body text across all recipient rows
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const scheduleSchema = z.object({
   subject: z.string().trim().min(1, "Subject is required").max(998),
-  body: z.string().trim().min(1, "Body is required"),
+  body: z.string().trim().min(1, "Body is required").max(200_000, "Body is too long (200,000 characters at most)"),
   recipients: z.array(z.string()).min(1, "Add at least one recipient").max(5000),
   startTime: z.string().datetime({ offset: true }),
   delayBetweenSeconds: z.number().min(0).max(3600),
@@ -59,6 +60,21 @@ emailsRouter.post("/schedule", async (req, res) => {
     recipients.push(r);
   }
   if (recipients.length === 0) return res.status(400).json({ error: "No valid email addresses" });
+
+  // Abuse limits. Each recipient gets its own row that stores the body, so size x recipients is what
+  // the database really has to hold; and one user may not queue an unbounded amount of work.
+  if (input.body.length * recipients.length > MAX_STORED_CHARS_PER_REQUEST) {
+    return res.status(400).json({ error: "The message is too large for this many recipients" });
+  }
+  const [pend] = await pool.query<RowDataPacket[]>(
+    "SELECT COUNT(*) AS n FROM emails WHERE user_id = ? AND status IN ('scheduled','sending')",
+    [userId]
+  );
+  if (Number(pend[0].n) + recipients.length > config.MAX_PENDING_EMAILS_PER_USER) {
+    return res.status(429).json({
+      error: `Too many emails waiting (limit ${config.MAX_PENDING_EMAILS_PER_USER}). Wait for some to send.`,
+    });
+  }
 
   const allSenders = await ensureSenders(userId);
   const chosen = input.senderId ? allSenders.find((s) => s.id === input.senderId) : undefined;
@@ -116,7 +132,12 @@ emailsRouter.post("/schedule", async (req, res) => {
     data: { emailId: r.id, senderId: r.sender.id, userId, seq: r.seq },
     runAtMs: r.at,
   }));
-  await enqueueMany(jobs);
+  try {
+    await enqueueMany(jobs);
+  } catch (err) {
+    // The rows are saved in MySQL, so nothing is lost: the periodic reconcile queues them within minutes.
+    console.error("[schedule] queueing failed, reconcile will pick the emails up:", (err as Error).message);
+  }
 
   const docs: EmailDoc[] = rows.map((r) => ({
     id: r.id,
@@ -179,7 +200,7 @@ const SELECT = `SELECT e.id, e.recipient, e.subject, e.scheduled_at, e.sent_at, 
 /** GET /api/emails?view=scheduled|sent&page=1&pageSize=20 */
 emailsRouter.get("/", async (req, res) => {
   const view = req.query.view === "sent" ? "sent" : "scheduled";
-  const page = Math.max(1, Number(req.query.page) || 1);
+  const page = Math.min(1000, Math.max(1, Number(req.query.page) || 1));
   const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize) || 20));
   const statuses = [...VIEW_STATUSES[view]];
   const order = view === "sent" ? "e.sent_at DESC, e.scheduled_at DESC" : "e.scheduled_at ASC";
@@ -207,7 +228,7 @@ emailsRouter.get("/counts", async (req, res) => {
 
 /** GET /api/emails/search?q=...&view=scheduled|sent - Elasticsearch (MySQL fallback) */
 emailsRouter.get("/search", async (req, res) => {
-  const q = String(req.query.q ?? "").trim();
+  const q = String(req.query.q ?? "").trim().slice(0, 100);
   if (!q) return res.json({ items: [], engine: null });
   const view = req.query.view === "sent" ? "sent" : "scheduled";
   const { ids, engine } = await searchEmailIds(req.user!.id, q, [...VIEW_STATUSES[view]], 50);

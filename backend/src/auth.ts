@@ -72,6 +72,7 @@ authRouter.get("/google/callback", async (req, res) => {
       audience: config.GOOGLE_CLIENT_ID,
     });
     const p = ticket.getPayload()!;
+    if (p.email_verified === false) throw new Error("Google email is not verified");
     const user = await upsertUser({
       sub: p.sub,
       email: p.email ?? "",
@@ -146,7 +147,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
   const token = bearer ?? (req.cookies?.[COOKIE] as string | undefined);
   if (!token) return res.status(401).json({ error: "Not logged in" });
   try {
-    const u = jwt.verify(token, config.JWT_SECRET) as SessionUser & { iat: number; exp: number };
+    const u = jwt.verify(token, config.JWT_SECRET, { algorithms: ["HS256"] }) as SessionUser & { iat: number; exp: number };
     req.user = { id: u.id, email: u.email, name: u.name, avatar: u.avatar };
     next();
   } catch {

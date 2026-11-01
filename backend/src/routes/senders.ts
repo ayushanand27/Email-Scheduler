@@ -34,7 +34,7 @@ export async function ensureSenders(userId: string): Promise<SenderRow[]> {
     "SELECT id, email FROM senders WHERE user_id = ? ORDER BY created_at",
     [userId]
   );
-  if (rows.length === 0) {
+  if (rows.length < 2) {
     // Two requests can arrive together on a first login. A MySQL named lock lets only one create the
     // senders; the other waits, then sees them and creates nothing.
     const conn = await pool.getConnection();
@@ -44,9 +44,9 @@ export async function ensureSenders(userId: string): Promise<SenderRow[]> {
         "SELECT id, email FROM senders WHERE user_id = ? ORDER BY created_at",
         [userId]
       );
-      if (rows.length === 0) {
-        await createSender(userId);
-        await createSender(userId);
+      // top up to two (also repairs a user left with one sender after a half-finished first login)
+      if (rows.length < 2) {
+        for (let i = rows.length; i < 2; i++) await createSender(userId);
         [rows] = await pool.query<SenderRow[]>(
           "SELECT id, email FROM senders WHERE user_id = ? ORDER BY created_at",
           [userId]

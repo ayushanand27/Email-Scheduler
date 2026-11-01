@@ -54,6 +54,11 @@ const schema = z.object({
   // Local testing only: enables /auth/dev-login (never enable in production)
   DEV_LOGIN: z.enum(["true", "false"]).default("false"),
 
+  // Abuse limits: most emails one user may have waiting at once, and how often the safety-net
+  // reconcile runs (0 = only at boot).
+  MAX_PENDING_EMAILS_PER_USER: z.coerce.number().int().min(1).default(20000),
+  RECONCILE_INTERVAL_MS: z.coerce.number().int().min(0).default(300000),
+
   MAIL_DRIVER: z.enum(["ethereal", "stub"]).default("ethereal"),
 
   // Folder with the built frontend (frontend/dist). When it exists the API also serves the UI,
@@ -67,5 +72,8 @@ export const config = schema.parse(process.env);
 // better than quietly running with a secret that is printed in the source code.
 if (config.NODE_ENV === "production" && (config.JWT_SECRET === "dev-secret-change-me" || config.JWT_SECRET.length < 16)) {
   throw new Error("JWT_SECRET must be set to a private value of at least 16 characters in production.");
+}
+if (config.NODE_ENV === "production" && config.DEV_LOGIN === "true") {
+  throw new Error("DEV_LOGIN must never be enabled in production: it lets anyone log in as any email.");
 }
 export const QUEUE_NAME = "email-send";

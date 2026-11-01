@@ -85,56 +85,89 @@ export async function processEmail(job: Job<EmailJobData>, token?: string): Prom
   );
   if (claim.affectedRows === 0) return "skipped";
 
-  const [rows] = await pool.query<EmailRow[]>(
-    `SELECT e.*, s.email AS sender_email, s.smtp_host, s.smtp_port, s.smtp_user, s.smtp_pass
-       FROM emails e JOIN senders s ON s.id = e.sender_id WHERE e.id=?`,
-    [emailId]
-  );
-  const row = rows[0];
-  if (!row) return "missing";
+  // Everything between the claim and the SMTP send must hand the claim back if it fails (Redis down,
+  // a database hiccup...). Otherwise BullMQ's retry finds the row still 'sending', skips it, and the
+  // email is stuck.
+  const releaseClaim = () =>
+    pool
+      .query(
+        `UPDATE emails SET status='scheduled', claimed_at=NULL, attempts=GREATEST(attempts-1,0)
+          WHERE id=? AND status='sending'`,
+        [emailId]
+      )
+      .catch(() => undefined);
 
-  // 2. hourly rate limit per sender, shared across all workers through Redis
-  const now = Date.now();
-  const windowStart = hourWindowStart(now);
-  const limitKey = rateKey(row.sender_id, windowStart);
-  const slot = await takeSlot(limitKey, row.hourly_limit, 2 * HOUR_MS);
-  const alert = (resumeAtMs: number) =>
-    void notifyRateLimitHit({
-      userId: row.user_id,
-      senderId: row.sender_id,
-      senderEmail: row.sender_email,
-      limit: row.hourly_limit,
-      windowStartMs: windowStart,
-      resumeAtMs,
-    });
-
-  if (slot === -1) {
-    // Window full: reserve a place in the next window that still has room (atomic counter),
-    // so jobs keep their order and are not dropped or failed.
-    const position = await incrWithTtl(overflowKey(row.sender_id, windowStart), 3 * HOUR_MS);
-    const resumeAt = overflowResumeAt(now, position, row.hourly_limit, config.MIN_DELAY_BETWEEN_EMAILS_MS);
-    await pool.query(
-      `UPDATE emails SET status='scheduled', scheduled_at=?, attempts=attempts-1, claimed_at=NULL
-        WHERE id=? AND status='sending'`,
-      [new Date(resumeAt), emailId]
+  let row!: EmailRow;
+  let now = 0;
+  let limitKey = "";
+  let slot = 0;
+  let alert!: (resumeAtMs: number) => void;
+  try {
+    const [rows] = await pool.query<EmailRow[]>(
+      `SELECT e.*, s.email AS sender_email, s.smtp_host, s.smtp_port, s.smtp_user, s.smtp_pass
+         FROM emails e JOIN senders s ON s.id = e.sender_id WHERE e.id=?`,
+      [emailId]
     );
-    await updateEmailStatus(emailId, {
-      status: "scheduled",
-      scheduledAt: new Date(resumeAt).toISOString(),
-    });
-    alert(resumeAt); // de-duplicated: only the first hit per sender per window sends a message
-    await job.moveToDelayed(resumeAt, token);
-    throw new DelayedError();
+    const found = rows[0];
+    if (!found) return "missing";
+    row = found;
+
+    // 2. hourly rate limit per sender, shared across all workers through Redis
+    now = Date.now();
+    const windowStart = hourWindowStart(now);
+    limitKey = rateKey(row.sender_id, windowStart);
+    slot = await takeSlot(limitKey, row.hourly_limit, 2 * HOUR_MS);
+    alert = (resumeAtMs: number) =>
+      void notifyRateLimitHit({
+        userId: row.user_id,
+        senderId: row.sender_id,
+        senderEmail: row.sender_email,
+        limit: row.hourly_limit,
+        windowStartMs: windowStart,
+        resumeAtMs,
+      });
+
+    if (slot === -1) {
+      // Window full: reserve a place in the next window that still has room (atomic counter),
+      // so jobs keep their order and are not dropped or failed.
+      const position = await incrWithTtl(overflowKey(row.sender_id, windowStart), 3 * HOUR_MS);
+      const resumeAt = overflowResumeAt(now, position, row.hourly_limit, config.MIN_DELAY_BETWEEN_EMAILS_MS);
+      await pool.query(
+        `UPDATE emails SET status='scheduled', scheduled_at=?, attempts=attempts-1, claimed_at=NULL
+          WHERE id=? AND status='sending'`,
+        [new Date(resumeAt), emailId]
+      );
+      await updateEmailStatus(emailId, {
+        status: "scheduled",
+        scheduledAt: new Date(resumeAt).toISOString(),
+      });
+      alert(resumeAt); // de-duplicated: only the first hit per sender per window sends a message
+      await job.moveToDelayed(resumeAt, token);
+      throw new DelayedError();
+    }
+  } catch (err) {
+    if (!(err instanceof DelayedError)) await releaseClaim();
+    throw err;
   }
 
   // 3. send
   try {
     const msg = { id: row.id, to: row.recipient, subject: row.subject, html: row.body };
     const { previewUrl } = await sendWithHeal(row, msg);
-    await pool.query(
-      `UPDATE emails SET status='sent', sent_at=NOW(3), error=NULL, preview_url=? WHERE id=?`,
-      [previewUrl, emailId]
-    );
+    // The message is already delivered here, so a short database blip must not turn into a retry
+    // (which would send it twice): try the update a few times before giving up.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await pool.query(
+          `UPDATE emails SET status='sent', sent_at=NOW(3), error=NULL, preview_url=? WHERE id=?`,
+          [previewUrl, emailId]
+        );
+        break;
+      } catch (err) {
+        if (attempt >= 4) throw err;
+        await new Promise((r) => setTimeout(r, 250 * attempt));
+      }
+    }
     await updateEmailStatus(emailId, { status: "sent", sentAt: new Date().toISOString() });
     // This send used the last slot of the hour: tell Slack right now.
     if (slot === row.hourly_limit) alert(nextHourWindowStart(now));

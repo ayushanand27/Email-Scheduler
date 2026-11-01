@@ -60,6 +60,8 @@ slackRouter.get("/callback", async (req, res) => {
       team?: { name?: string };
     };
     if (!data.ok || !data.incoming_webhook?.url) return back("failed");
+    // Never store (and later POST to) anything that is not a Slack webhook.
+    if (!data.incoming_webhook.url.startsWith("https://hooks.slack.com/")) return back("failed");
     await pool.query(
       `INSERT INTO slack_integrations (user_id, webhook_url, channel, team)
        VALUES (?, ?, ?, ?)

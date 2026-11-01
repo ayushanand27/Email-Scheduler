@@ -84,7 +84,7 @@ app.set("trust proxy", 1); // behind a cloud load balancer: use the real client 
 // Basic protection for every route: at most API_RATE_LIMIT_PER_MIN requests a minute per IP.
 app.use(rateLimit({ windowMs: 60_000, limit: config.API_RATE_LIMIT_PER_MIN, standardHeaders: true, legacyHeaders: false }));
 app.use(cors({ origin: config.FRONTEND_URL, credentials: true }));
-app.use(express.json({ limit: "5mb" }));
+app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 
 // true once MySQL/Redis answered and the tables are ready (the port opens before that, see main()).
@@ -94,7 +94,8 @@ let bootError = "";
 app.get("/health", async (_req, res) => {
   if (!booted) {
     // The web server is up but a dependency (MySQL / Redis) is not answering yet.
-    return res.status(503).json({ status: "starting", error: bootError || "waiting for MySQL / Redis" });
+    if (bootError) console.error("[health] still starting:", bootError);
+    return res.status(503).json({ status: "starting" });
   }
   try {
     await pool.query("SELECT 1");
@@ -107,11 +108,12 @@ app.get("/health", async (_req, res) => {
     const failed = Number(rows[0]?.failed ?? 0);
     const sent = Number(rows[0]?.sent ?? 0);
     if (failed >= 3 && sent === 0) {
-      return res.status(503).json({ status: "degraded", error: "sending is failing", recentFailed: failed });
+      return res.status(503).json({ status: "degraded", recentFailed: failed });
     }
     res.json({ status: "ok", search: searchEnabled ? "elasticsearch" : "mysql-fulltext", recentSent: sent, recentFailed: failed });
   } catch (err) {
-    res.status(503).json({ status: "down", error: (err as Error).message });
+    console.error("[health] check failed:", (err as Error).message); // details stay in the logs, not in the public response
+    res.status(503).json({ status: "down" });
   }
 });
 
@@ -187,6 +189,14 @@ async function main() {
 
   const worker = config.RUN_WORKER === "true" ? startWorker() : null;
   booted = true;
+
+  // Safety net while running (not only at boot): releases emails stuck in 'sending' and queues any
+  // 'scheduled' email whose job never reached Redis (for example after a short Redis outage).
+  if (worker && config.RECONCILE_INTERVAL_MS > 0) {
+    setInterval(() => {
+      reconcile().catch((err) => console.error("[reconcile] periodic run failed:", (err as Error).message));
+    }, config.RECONCILE_INTERVAL_MS).unref();
+  }
   console.log(`[boot] ready | worker=${worker ? "on" : "off"} | concurrency=${config.WORKER_CONCURRENCY}`);
 
   const shutdown = async () => {

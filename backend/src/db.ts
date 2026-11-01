@@ -107,6 +107,17 @@ export async function migrate(): Promise<void> {
     console.error("[db] full-text index not created, search will use LIKE:", (err as Error).message);
   }
 
+  // /health looks at the last 15 minutes of sends; without this index that is a full table scan.
+  try {
+    const [sidx] = await pool.query<RowDataPacket[]>(
+      `SELECT 1 FROM information_schema.statistics
+        WHERE table_schema = DATABASE() AND table_name = 'emails' AND index_name = 'idx_emails_sent_at' LIMIT 1`
+    );
+    if (sidx.length === 0) await pool.query("ALTER TABLE emails ADD INDEX idx_emails_sent_at (sent_at)");
+  } catch (err) {
+    console.error("[db] sent_at index not created:", (err as Error).message);
+  }
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS slack_integrations (
       user_id CHAR(36) PRIMARY KEY,
