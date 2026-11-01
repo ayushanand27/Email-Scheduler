@@ -1,0 +1,18 @@
+# One-off: where the ZincSearch binary lives in its image and what it links against.
+name: zinc-inspect
+on:
+  workflow_dispatch:
+  push:
+    branches: [hardening]
+    paths: [".github/workflows/zinc-inspect.yml"]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          docker pull public.ecr.aws/zinclabs/zincsearch:latest
+          docker inspect public.ecr.aws/zinclabs/zincsearch:latest --format 'entrypoint={{.Config.Entrypoint}} cmd={{.Config.Cmd}} env={{.Config.Env}} user={{.Config.User}}'
+          docker run --rm --entrypoint sh public.ecr.aws/zinclabs/zincsearch:latest -c 'ls -la /go/bin; file /go/bin/zincsearch 2>/dev/null; ldd /go/bin/zincsearch 2>&1 | head; cat /etc/os-release | head -2'
+          docker images public.ecr.aws/zinclabs/zincsearch:latest --format '{{.Size}}'
