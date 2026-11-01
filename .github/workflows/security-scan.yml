@@ -1,0 +1,27 @@
+# Passive OWASP ZAP baseline scan of the live app. It only crawls and inspects responses (no attacks).
+# Run it by hand (Actions > security-scan > Run workflow) or let it run every Monday.
+name: security-scan
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "URL to scan"
+        default: "https://outbox-scheduler.agreeableglacier-6a4de57b.eastasia.azurecontainerapps.io"
+  schedule:
+    - cron: "30 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  zap:
+    runs-on: ubuntu-latest
+    steps:
+      - name: ZAP baseline scan
+        uses: zaproxy/action-baseline@v0.14.0
+        with:
+          target: ${{ inputs.target || 'https://outbox-scheduler.agreeableglacier-6a4de57b.eastasia.azurecontainerapps.io' }}
+          allow_issue_writing: false
+          fail_action: false
+          artifact_name: zap-report
