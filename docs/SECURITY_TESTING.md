@@ -55,7 +55,7 @@ Treat every claim as a lead: reproduce it before changing code.
 
 ## 5. Known limits (honest list)
 - The database firewall allows "Azure services". Azure Container Apps on this plan has no fixed outbound address, so it can not be narrowed to the app without a paid network feature. The database still needs its password and a TLS connection.
-- GitHub Actions are pinned by version tag, not by commit hash (a supply-chain hardening step left for later).
+- GitHub Actions are pinned by full commit hash (the `uses:` lines carry the version in a comment).
 - One copy only while Redis is embedded. For several copies set `REDIS_URL` to a shared Redis.
 - Mail goes to Ethereal (fake inbox), so nothing is delivered to real people.
 - Anyone with a Google account can log in. Limits per user: 20,000 waiting emails, 5 sender mailboxes, 200,000-character bodies; there is no daily send cap or unsubscribe handling yet.
