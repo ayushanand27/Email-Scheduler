@@ -361,6 +361,48 @@ Claims checked and **rejected**: "Express 4 hangs on async errors" (the app is o
 
 ---
 
+## 4c. Problems we hit, and where this stands against the assignment
+
+**Problems met after the first deployment, and how each was solved**
+
+| Problem | What happened | Fix |
+|---|---|---|
+| Five outside services | App, MySQL (Aiven), Redis (Redis Cloud), Elasticsearch and the mailbox service all had to be up. Aiven's free MySQL switched itself off and the app showed "App port is not ready". | Everything now runs in Azure: one Container App (web + worker + Redis + search) and Azure MySQL. Boot no longer waits for the database. |
+| One container only | Azure's Express plan allows no sidecar containers. | Redis and ZincSearch are started inside the app container (`docker-entrypoint.sh`). Both are rebuilt from MySQL on boot. |
+| Elasticsearch in Azure | A real Elasticsearch needs about 2 GB of memory all day; an outside one is a new dependency. | ZincSearch (Elasticsearch-compatible, about 130 MB) is embedded. The unchanged Elasticsearch client was tested against it (`es-compat` workflow); two incompatibilities were found and fixed. If it is down, search falls back to MySQL. |
+| Dead mailbox | Ethereal deleted a sender's throw-away mailbox, so every send failed with `535`. | The worker creates a new mailbox and retries once. |
+| Stuck emails | A failure right after an email was claimed left it in `sending` forever. | The claim is handed back on failure, and a safety-net reconcile runs every 5 minutes. |
+| Abuse and cost | One request could store gigabytes; users could multiply their hourly limit. | Size, pending-email and sender caps (see "Review round" above). |
+| Old dependencies | Dozens of alerts, mostly in test tools; Node 20 reached end of life. | Dependencies upgraded, Node 22, scans in CI. |
+
+**Assignment checklist**
+
+| Requirement | Status | Where |
+|---|---|---|
+| TypeScript, Express, BullMQ + Redis, MySQL, Ethereal | Done | `backend/src` |
+| Schedule via API, stored in MySQL | Done | `routes/emails.ts`, `db.ts` |
+| BullMQ delayed jobs, no cron | Done (the 5-minute reconcile only re-queues lost timers; all sending is BullMQ) | `queue.ts`, `worker.ts` |
+| Multiple senders via Ethereal | Done | `routes/senders.ts`, `mailer.ts` |
+| Searchable through Elasticsearch | Done: Elasticsearch locally, ZincSearch (Elasticsearch API) on Azure | `search.ts`, `test/es-compat.ts` |
+| Live BullMQ dashboard | Done (Bull Board, login required) | `/admin/queues` |
+| Survives restarts, no duplicates | Done, tested end to end (`backend/test/e2e.ts`) | `reconcile.ts`, `worker.ts` |
+| Configurable concurrency | Done | `WORKER_CONCURRENCY` |
+| Minimum delay between sends | Done, 2 s by default | `MIN_DELAY_BETWEEN_EMAILS_MS` |
+| Hourly limit, safe across workers, no dropped jobs | Done: Redis counters, overflow to the next free hour in order | `redis.ts`, `timing.ts` |
+| Slack OAuth and a live message on limit hit | Done, per user, works after connecting later | `slack.ts` |
+| 1000+ emails at once | Handled by the same limit and overflow logic | section 2 |
+| Idempotency | Done: atomic MySQL claim plus job id = email id | `worker.ts`, `queue.ts` |
+| Google login, header with name/email/avatar, logout | Done | `auth.ts`, `Sidebar.tsx` |
+| Dashboard with Scheduled and Sent tabs, Compose button | Done | `Dashboard.tsx` |
+| Compose: subject, body, CSV upload with count, start time, delay, hourly limit | Done | `Compose.tsx` |
+| Tables with loading and empty states; Sent shows sent time and sent/failed | Done | `EmailList.tsx` |
+| Clean frontend structure, reusable components, TypeScript, toasts | Done | `frontend/src` |
+| README, demo video, trade-offs, private repo with access granted | Done | this file |
+
+**Known limits.** Mail goes to Ethereal (fake inbox); one running copy; plain-text mailbox secrets; at-least-once delivery. The full list is in section 4b and `docs/SECURITY_TESTING.md`.
+
+---
+
 ## 5. Assumptions and trade-offs
 - **Figma:** the UI follows the Figma: login, sidebar with user card, Compose, Scheduled/Sent, list rows, email detail, full-page compose and the Send Later popup.
   - The Figma shows name, email and avatar at the top of the sidebar, so that is the header.
