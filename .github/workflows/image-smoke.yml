@@ -2,6 +2,9 @@
 # throw-away MySQL, then checks that it boots, indexes and answers /health. Manual run.
 name: image-smoke
 on:
+  push:
+    branches: [hardening]
+    paths: [".github/workflows/image-smoke.yml"]
   workflow_dispatch:
     inputs:
       tag:
@@ -27,7 +30,7 @@ jobs:
             -e EMBEDDED_REDIS=true -e EMBEDDED_ZINC=true \
             -e MYSQL_HOST=127.0.0.1 -e MYSQL_USER=root -e MYSQL_PASSWORD=root -e MYSQL_DATABASE=smoke \
             -e JWT_SECRET=smoke-test-secret-0123456789 -e ADMIN_EMAILS=x@example.com \
-            docker.io/${{ secrets.DOCKERHUB_USERNAME || 'ayushanand144' }}/outbox-scheduler:${{ inputs.tag }}
+            docker.io/${{ secrets.DOCKERHUB_USERNAME || 'ayushanand144' }}/outbox-scheduler:${{ inputs.tag || 'v11' }}
           for i in $(seq 1 40); do curl -s localhost:4000/health | grep -q '"ok"' && break; sleep 3; done
           echo "--- health"; curl -s localhost:4000/health; echo
       - name: Insert an email row and let boot re-index it
