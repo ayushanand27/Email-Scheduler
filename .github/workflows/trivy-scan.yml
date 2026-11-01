@@ -1,0 +1,43 @@
+# Free Trivy scan: (1) the repo's dependencies + Dockerfile, (2) the published Docker image.
+# Runs when this file changes, every Monday, or by hand. Results appear in the job log.
+name: trivy-scan
+
+on:
+  push:
+    branches: [hardening]
+    paths: [".github/workflows/trivy-scan.yml"]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag to scan"
+        default: "v7"
+  schedule:
+    - cron: "45 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  trivy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scan repo (dependencies, Dockerfile, secrets)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig,secret
+          severity: CRITICAL,HIGH,MEDIUM
+          format: table
+          exit-code: "0"
+
+      - name: Scan published image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/outbox-scheduler:${{ inputs.image_tag || 'v7' }}
+          severity: CRITICAL,HIGH,MEDIUM
+          ignore-unfixed: true
+          format: table
+          exit-code: "0"
