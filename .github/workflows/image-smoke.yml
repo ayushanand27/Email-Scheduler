@@ -9,7 +9,7 @@ on:
     inputs:
       tag:
         description: Image tag on Docker Hub
-        default: v11
+        default: v12
 permissions:
   contents: read
 jobs:
@@ -30,7 +30,7 @@ jobs:
             -e EMBEDDED_REDIS=true -e EMBEDDED_ZINC=true \
             -e MYSQL_HOST=127.0.0.1 -e MYSQL_USER=root -e MYSQL_PASSWORD=root -e MYSQL_DATABASE=smoke \
             -e JWT_SECRET=smoke-test-secret-0123456789 -e ADMIN_EMAILS=x@example.com \
-            docker.io/${{ secrets.DOCKERHUB_USERNAME || 'ayushanand144' }}/outbox-scheduler:${{ inputs.tag || 'v11' }}
+            docker.io/${{ secrets.DOCKERHUB_USERNAME || 'ayushanand144' }}/outbox-scheduler:${{ inputs.tag || 'v12' }}
           for i in $(seq 1 40); do curl -s localhost:4000/health | grep -q '"ok"' && break; sleep 3; done
           echo "--- health"; curl -s localhost:4000/health; echo
       - name: Insert an email row and let boot re-index it
@@ -44,6 +44,6 @@ jobs:
         run: |
           echo "--- app log"; docker logs app 2>&1 | grep -E "search|boot|Error|error" | head -20
           echo "--- zinc inside container knows the email?"
-          docker exec app sh -c 'wget -q -O - --header "Content-Type: application/json" --post-data "{\"query\":{\"match_all\":{}}}" --user app --password x http://127.0.0.1:4080/es/emails/_search' 2>&1 | head -c 400 || true
+          docker exec app sh -c 'P=$(tr "\0" "\n" < /proc/1/environ | sed -n "s/^ES_PASSWORD=//p"); A=$(printf "app:%s" "$P" | base64); wget -q -O - --header "Authorization: Basic $A" --header "Content-Type: application/json" --post-data "{\"query\":{\"match_all\":{}}}" http://127.0.0.1:4080/es/emails/_search' 2>&1 | head -c 500; echo
           echo "--- memory"; docker stats --no-stream --format '{{.MemUsage}}' app
           echo "--- processes"; docker exec app ps | head -12
