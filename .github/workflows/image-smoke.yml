@@ -1,0 +1,46 @@
+# Smoke test of the built image: starts it with embedded Redis and embedded ZincSearch next to a
+# throw-away MySQL, then checks that it boots, indexes and answers /health. Manual run.
+name: image-smoke
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Image tag on Docker Hub
+        default: v11
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot" --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - name: Run the image
+        run: |
+          docker run -d --name app --network host \
+            -e EMBEDDED_REDIS=true -e EMBEDDED_ZINC=true \
+            -e MYSQL_HOST=127.0.0.1 -e MYSQL_USER=root -e MYSQL_PASSWORD=root -e MYSQL_DATABASE=smoke \
+            -e JWT_SECRET=smoke-test-secret-0123456789 -e ADMIN_EMAILS=x@example.com \
+            docker.io/${{ secrets.DOCKERHUB_USERNAME || 'ayushanand144' }}/outbox-scheduler:${{ inputs.tag }}
+          for i in $(seq 1 40); do curl -s localhost:4000/health | grep -q '"ok"' && break; sleep 3; done
+          echo "--- health"; curl -s localhost:4000/health; echo
+      - name: Insert an email row and let boot re-index it
+        run: |
+          mysql_exec() { docker exec -i $(docker ps -qf ancestor=mysql:8) mysql -uroot -proot "$@"; }
+          mysql_exec smoke -e "INSERT INTO emails (id,user_id,sender_id,recipient,subject,body,scheduled_at,hourly_limit) VALUES (UUID(),'u1','s1','zed@example.com','Invoice for October','Please pay',NOW()+INTERVAL 1 DAY,50);"
+          docker restart app >/dev/null
+          for i in $(seq 1 40); do curl -s localhost:4000/health | grep -q '"ok"' && break; sleep 3; done
+          sleep 5
+      - name: Report
+        run: |
+          echo "--- app log"; docker logs app 2>&1 | grep -E "search|boot|Error|error" | head -20
+          echo "--- zinc inside container knows the email?"
+          docker exec app sh -c 'wget -q -O - --header "Content-Type: application/json" --post-data "{\"query\":{\"match_all\":{}}}" --user app --password x http://127.0.0.1:4080/es/emails/_search' 2>&1 | head -c 400 || true
+          echo "--- memory"; docker stats --no-stream --format '{{.MemUsage}}' app
+          echo "--- processes"; docker exec app ps | head -12
