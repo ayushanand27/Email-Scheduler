@@ -13,6 +13,7 @@
  * and, unless RUN_WORKER=false, starts the worker that actually sends emails (worker.ts).
  */
 import express from "express";
+import type { RowDataPacket } from "mysql2";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import cors from "cors";
@@ -79,11 +80,29 @@ app.use(cors({ origin: config.FRONTEND_URL, credentials: true }));
 app.use(express.json({ limit: "5mb" }));
 app.use(cookieParser());
 
+// true once MySQL/Redis answered and the tables are ready (the port opens before that, see main()).
+let booted = false;
+let bootError = "";
+
 app.get("/health", async (_req, res) => {
+  if (!booted) {
+    // The web server is up but a dependency (MySQL / Redis) is not answering yet.
+    return res.status(503).json({ status: "starting", error: bootError || "waiting for MySQL / Redis" });
+  }
   try {
     await pool.query("SELECT 1");
     await redis.ping();
-    res.json({ status: "ok", search: searchEnabled ? "elasticsearch" : "mysql-fallback" });
+    // "Up but not sending" check: in the last 15 minutes, 3+ failed sends and none succeeded.
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT COALESCE(SUM(status='failed'),0) AS failed, COALESCE(SUM(status='sent'),0) AS sent
+         FROM emails WHERE sent_at > (NOW(3) - INTERVAL 15 MINUTE)`
+    );
+    const failed = Number(rows[0]?.failed ?? 0);
+    const sent = Number(rows[0]?.sent ?? 0);
+    if (failed >= 3 && sent === 0) {
+      return res.status(503).json({ status: "degraded", error: "sending is failing", recentFailed: failed });
+    }
+    res.json({ status: "ok", search: searchEnabled ? "elasticsearch" : "mysql-fallback", recentSent: sent, recentFailed: failed });
   } catch (err) {
     res.status(503).json({ status: "down", error: (err as Error).message });
   }
@@ -124,20 +143,44 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
   res.status(500).json({ error: "Internal server error" });
 });
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function main() {
-  await migrate();
+  // Open the port first, so the platform sees a live process and /health can say "starting"
+  // (instead of an unexplained 503) while MySQL / Redis are down or waking up.
+  const server = app.listen(config.PORT, () => console.log(`[boot] listening on :${config.PORT}`));
+
+  // Keep retrying until the dependencies answer, instead of crashing or hanging silently.
+  for (;;) {
+    try {
+      await migrate();
+      break;
+    } catch (err) {
+      bootError = (err as Error).message;
+      console.error("[boot] MySQL not ready, retrying in 10s:", bootError);
+      await sleep(10_000);
+    }
+  }
   try {
     await ensureIndex();
   } catch (err) {
     console.error("[search] could not prepare index:", (err as Error).message);
   }
-  const { requeued } = await reconcile();
-  console.log(`[boot] reconcile re-checked ${requeued} scheduled emails`);
+  for (;;) {
+    try {
+      const { requeued } = await reconcile();
+      console.log(`[boot] reconcile re-checked ${requeued} scheduled emails`);
+      break;
+    } catch (err) {
+      bootError = (err as Error).message;
+      console.error("[boot] Redis not ready, retrying in 10s:", bootError);
+      await sleep(10_000);
+    }
+  }
 
   const worker = config.RUN_WORKER === "true" ? startWorker() : null;
-  const server = app.listen(config.PORT, () =>
-    console.log(`[boot] API on :${config.PORT} | worker=${worker ? "on" : "off"} | concurrency=${config.WORKER_CONCURRENCY}`)
-  );
+  booted = true;
+  console.log(`[boot] ready | worker=${worker ? "on" : "off"} | concurrency=${config.WORKER_CONCURRENCY}`);
 
   const shutdown = async () => {
     server.close();

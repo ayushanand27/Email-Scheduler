@@ -10,7 +10,7 @@ import { DelayedError, Worker, type Job } from "bullmq";
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import { config, QUEUE_NAME } from "./config";
 import { pool } from "./db";
-import { sendMail } from "./mailer";
+import { createEtherealAccount, isAuthFailure, sendMail } from "./mailer";
 import { createRedis, incrWithTtl, releaseSlot, takeSlot } from "./redis";
 import type { EmailJobData } from "./queue";
 import { updateEmailStatus } from "./search";
@@ -31,6 +31,36 @@ interface EmailRow extends RowDataPacket {
   smtp_port: number;
   smtp_user: string;
   smtp_pass: string;
+}
+
+/**
+ * Send one email. If the SMTP login is rejected (the throw-away Ethereal mailbox was deleted),
+ * make a new mailbox, save it on the sender, and retry once, so a dead mailbox heals itself
+ * instead of failing every email for that sender.
+ */
+async function sendWithHeal(
+  row: EmailRow,
+  msg: { id: string; to: string; subject: string; html: string }
+): Promise<{ previewUrl: string | null }> {
+  const acc = {
+    email: row.sender_email,
+    host: row.smtp_host,
+    port: row.smtp_port,
+    user: row.smtp_user,
+    pass: row.smtp_pass,
+  };
+  try {
+    return await sendMail(acc, msg);
+  } catch (err) {
+    if (config.MAIL_DRIVER === "stub" || !isAuthFailure(err)) throw err;
+    const fresh = await createEtherealAccount();
+    await pool.query(
+      `UPDATE senders SET email=?, smtp_host=?, smtp_port=?, smtp_user=?, smtp_pass=? WHERE id=?`,
+      [fresh.email, fresh.host, fresh.port, fresh.user, fresh.pass, row.sender_id]
+    );
+    console.warn("[worker] sender %s: mailbox login rejected, created a new mailbox", row.sender_id);
+    return sendMail(fresh, msg);
+  }
 }
 
 /**
@@ -99,16 +129,8 @@ export async function processEmail(job: Job<EmailJobData>, token?: string): Prom
 
   // 3. send
   try {
-    const { previewUrl } = await sendMail(
-      {
-        email: row.sender_email,
-        host: row.smtp_host,
-        port: row.smtp_port,
-        user: row.smtp_user,
-        pass: row.smtp_pass,
-      },
-      { id: row.id, to: row.recipient, subject: row.subject, html: row.body }
-    );
+    const msg = { id: row.id, to: row.recipient, subject: row.subject, html: row.body };
+    const { previewUrl } = await sendWithHeal(row, msg);
     await pool.query(
       `UPDATE emails SET status='sent', sent_at=NOW(3), error=NULL, preview_url=? WHERE id=?`,
       [previewUrl, emailId]

@@ -35,6 +35,16 @@ export async function createEtherealAccount(): Promise<SmtpAccount> {
   };
 }
 
+/**
+ * True when the SMTP server rejected our login (535 / EAUTH). For Ethereal this means the
+ * throw-away mailbox was deleted, so the stored password is dead and a new mailbox is needed.
+ */
+export function isAuthFailure(err: unknown): boolean {
+  const e = err as { code?: string; responseCode?: number; message?: string } | null;
+  if (!e) return false;
+  return e.code === "EAUTH" || e.responseCode === 535 || /\b535\b/.test(e.message ?? "");
+}
+
 const transports = new Map<string, Transporter>();
 
 function transportFor(acc: SmtpAccount): Transporter {
