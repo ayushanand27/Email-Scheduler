@@ -1,13 +1,16 @@
-# Builds the Docker image and pushes it to Docker Hub. Run it by hand (Actions tab -> Run workflow).
+# Builds the Docker image and pushes it to Docker Hub (on a push to the hardening branch, or by hand).
 # Needs two repository secrets: DOCKERHUB_USERNAME and DOCKERHUB_TOKEN.
 name: build-image
 
 on:
+  push:
+    branches: [hardening]
+    paths: [".github/workflows/build-image.yml", "backend/**", "frontend/**", "Dockerfile"]
   workflow_dispatch:
     inputs:
       tag:
         description: "Image tag to publish (for example v3)"
-        required: true
+        required: false
         default: v3
 
 jobs:
@@ -26,4 +29,4 @@ jobs:
         with:
           context: .
           push: true
-          tags: ${{ secrets.DOCKERHUB_USERNAME }}/outbox-scheduler:${{ inputs.tag }}
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/outbox-scheduler:${{ inputs.tag || 'v3' }}
