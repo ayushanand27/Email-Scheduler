@@ -57,6 +57,41 @@ export async function ensureIndex(): Promise<void> {
   }
 }
 
+/**
+ * Re-index every email from MySQL (batches of 500, same _id so it is safe to repeat). Run at boot:
+ * the embedded search engine keeps its data in the container, so after a restart it starts empty
+ * and this fills it again. MySQL stays the source of truth.
+ */
+export async function rebuildIndex(): Promise<number> {
+  if (!es) return 0;
+  let lastId = "";
+  let total = 0;
+  for (;;) {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT id, user_id, recipient, subject, body, status, scheduled_at, sent_at
+         FROM emails WHERE id > ? ORDER BY id LIMIT 500`,
+      [lastId]
+    );
+    if (rows.length === 0) break;
+    const iso = (v: unknown) => (v ? new Date(v as string | Date).toISOString() : null);
+    await indexEmails(
+      rows.map((r) => ({
+        id: r.id,
+        userId: r.user_id,
+        recipient: r.recipient,
+        subject: r.subject,
+        body: r.body,
+        status: r.status,
+        scheduledAt: iso(r.scheduled_at) as string,
+        sentAt: iso(r.sent_at),
+      }))
+    );
+    total += rows.length;
+    lastId = rows[rows.length - 1].id as string;
+  }
+  return total;
+}
+
 /** Index/update is best effort: MySQL stays the source of truth, ES never blocks sending. */
 export async function indexEmails(docs: EmailDoc[]): Promise<void> {
   if (!es || docs.length === 0) return;

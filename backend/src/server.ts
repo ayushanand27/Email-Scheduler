@@ -27,7 +27,7 @@ import { redis } from "./redis";
 import { authRouter, requireAdmin, requireAuth } from "./auth";
 import { emailQueue } from "./queue";
 import { reconcile } from "./reconcile";
-import { ensureIndex, searchEnabled } from "./search";
+import { ensureIndex, rebuildIndex, searchEnabled } from "./search";
 import { slackRouter } from "./slack";
 import { emailsRouter } from "./routes/emails";
 import { sendersRouter } from "./routes/senders";
@@ -172,6 +172,10 @@ async function main() {
   }
   try {
     await ensureIndex();
+    // Fill the search engine from MySQL in the background (it may have just started empty).
+    void rebuildIndex()
+      .then((n) => n > 0 && console.log(`[search] indexed ${n} emails`))
+      .catch((err) => console.error("[search] re-index failed:", (err as Error).message));
   } catch (err) {
     console.error("[search] could not prepare index:", (err as Error).message);
   }
