@@ -4,7 +4,7 @@
 
 A production-style email scheduler and dashboard.
 
-**Live demo:** https://outbox-scheduler.agreeableglacier-6a4de57b.eastasia.azurecontainerapps.io (sign in with Google; a free-tier database may need a minute to wake up).
+**Live demo:** https://outbox-scheduler.agreeableglacier-6a4de57b.eastasia.azurecontainerapps.io (sign in with Google). Everything runs inside one Azure service: web app, worker, MySQL and Redis. A monitor checks `/health` every 5 minutes and emails an alert if it fails. See section 4b for what changed after the first deployment.
 
 - **Backend:** TypeScript, Express 5, BullMQ delayed jobs on Redis (no cron), MySQL, Elasticsearch, Bull Board, Ethereal SMTP, Slack OAuth.
 - **Frontend:** React 18, Vite, TypeScript and Tailwind CSS, built to the supplied Figma, with real Google login.
@@ -297,18 +297,49 @@ Indexing is best effort: if Elasticsearch is down, scheduling and sending still 
 The `Dockerfile` builds the frontend and serves it from Express. The UI, the API and Bull Board then share one origin, so there
 are no cross-site cookie issues. Any Docker host that allows outbound SMTP (ports 587/465) works. The live demo runs on Azure Container Apps (see docs/DEPLOYMENT_AND_LESSONS.md). Many free hosts block those ports, so emails would hang there.
 
-You need these external services:
+Two ways to run it. Both use the same image and only differ in environment variables:
 
-| Service | Example | Env var |
+| | **A. All-Azure (current live demo)** | **B. Separate services (first deployment)** |
 |---|---|---|
-| Redis | Redis Cloud free tier (persistent) | `REDIS_URL=rediss://default:<pass>@<host>:<port>` |
-| MySQL | Aiven for MySQL free tier | `MYSQL_*`, `MYSQL_SSL=true`, `MYSQL_SSL_CA` (Aiven's CA certificate) |
-| Elasticsearch | Elastic Cloud (trial) | `ES_URL`, `ES_API_KEY` |
+| Web + worker | Azure Container Apps | Azure Container Apps |
+| MySQL | Azure Database for MySQL (flexible server) | Aiven free MySQL (`MYSQL_SSL_CA` = Aiven CA) |
+| Redis | Redis runs inside the same container: `EMBEDDED_REDIS=true` | Redis Cloud: `REDIS_URL=rediss://default:<pass>@<host>:<port>` |
+| Search | MySQL `LIKE` fallback (`ES_URL` empty) | Elastic Cloud: `ES_URL`, `ES_API_KEY` |
+| Outside services to watch | none | 3 (Aiven, Redis Cloud, Elastic Cloud) |
 
 Set `BACKEND_URL` and `FRONTEND_URL` to the same public https URL. Set `SLACK_REDIRECT_URI` to `<url>/api/slack/callback`.
 Add `<url>/auth/google/callback` to the Google client.
 
 On a free plan that sleeps when idle, jobs wait in Redis and are sent as soon as the service wakes up.
+
+---
+
+## 4b. Production hardening (after the first deployment)
+
+**What went wrong.** The first live version depended on five outside services. The free Aiven MySQL powered itself off after a
+quiet period, and the app only opened its port after MySQL answered, so visitors saw a blank "App port is not ready" page.
+Separately, the throw-away Ethereal mailbox of one sender was deleted by Ethereal, so every send for that sender failed with
+`535 Authentication failed`.
+
+**What changed (all on the `hardening` branch):**
+- **Starts even when a dependency is down.** The web server opens its port first; `/health` answers `503 starting` while MySQL/Redis are
+  not ready, and the boot loop retries every 10 s instead of crashing (`server.ts`).
+- **Self-healing mailboxes.** On an SMTP `535`, the worker creates a new Ethereal mailbox, saves it on the sender and retries once
+  (`worker.ts`, `mailer.ts`, tested in `test/mailer.test.ts`).
+- **A real health check.** `/health` checks MySQL, Redis and the last 15 minutes of sends; it returns `503 degraded` when 3+ sends
+  failed and none succeeded, so a monitor sees "up but not sending", not only "down".
+- **Continuous monitoring.** UptimeRobot checks `/health` every 5 minutes and sends an email alert on failure.
+- **Fewer moving parts.** MySQL moved to Azure (row counts verified equal before the switch: emails 1028, senders 8, users 4,
+  slack_integrations 3). Redis now runs inside the app container (`docker-entrypoint.sh`, `EMBEDDED_REDIS=true`). Azure's Express
+  plan allows only one container per app, so a sidecar was not possible. Elasticsearch is optional and off (search falls back to MySQL).
+- **Automatic image builds.** A GitHub Action builds and pushes the Docker image on every push to `hardening`.
+
+**Why embedded Redis is safe here.** Redis holds only the delayed-job timers and hourly counters. MySQL is the source of truth, and
+`reconcile.ts` rebuilds every timer from MySQL on boot. After switching to a brand-new empty Redis, the scheduled emails were
+re-queued by themselves and sent (verified on the live app). The trade-off: a restart loses the in-flight hourly counters, so the
+per-sender limit window restarts.
+
+**Tests.** 20 unit tests pass and `tsc --noEmit` is clean. Both deployment modes use the same code; only environment variables differ.
 
 ---
 
