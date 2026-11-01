@@ -1,0 +1,33 @@
+# Tries the app's Elasticsearch client code against ZincSearch (an Elasticsearch-compatible engine
+# small enough to run inside the app container). Manual or on changes to this file.
+name: es-compat
+on:
+  workflow_dispatch:
+  push:
+    branches: [hardening]
+    paths: [".github/workflows/es-compat.yml", "backend/test/es-compat.ts"]
+permissions:
+  contents: read
+jobs:
+  zinc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Start ZincSearch
+        run: |
+          docker run -d --name zinc -p 4080:4080 -e ZINC_FIRST_ADMIN_USER=admin -e ZINC_FIRST_ADMIN_PASSWORD=Complexpass#123 public.ecr.aws/zinclabs/zincsearch:latest
+          for i in $(seq 1 30); do curl -s localhost:4080/healthz && break; sleep 2; done
+          echo; curl -si -u 'admin:Complexpass#123' localhost:4080/es/ | head -12
+      - name: Install backend deps
+        working-directory: backend
+        run: npm ci --ignore-scripts
+      - name: Client against ZincSearch (direct)
+        working-directory: backend
+        env:
+          ES_URL: http://localhost:4080/es
+          ES_USERNAME: admin
+          ES_PASSWORD: Complexpass#123
+        run: npx tsx test/es-compat.ts
