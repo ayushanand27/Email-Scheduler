@@ -73,6 +73,13 @@ const boardCsp = helmet({
   },
 });
 app.use((req, res, next) => (req.path.startsWith("/admin/queues") ? boardCsp : appCsp)(req, res, next));
+// Extra headers: switch off browser features the app never uses, and never let a browser or proxy cache
+// private API / login / health responses (the built frontend files stay cacheable).
+app.use((req, res, next) => {
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
+  if (/^\/(api|auth|admin|health)(\/|$)/.test(req.path)) res.setHeader("Cache-Control", "no-store");
+  next();
+});
 app.set("trust proxy", 1); // behind a cloud load balancer: use the real client IP
 // Basic protection for every route: at most API_RATE_LIMIT_PER_MIN requests a minute per IP.
 app.use(rateLimit({ windowMs: 60_000, limit: config.API_RATE_LIMIT_PER_MIN, standardHeaders: true, legacyHeaders: false }));
