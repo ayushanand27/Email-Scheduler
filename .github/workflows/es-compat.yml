@@ -35,13 +35,13 @@ jobs:
         if: always()
         run: |
           Q() { curl -s -u 'admin:Complexpass#123' -H 'Content-Type: application/json' localhost:4080/es/emails/_search -d "$1" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['hits']['total']['value'], [h['_id'] for h in d['hits']['hits']])"; }
-          echo "term userId only:";   Q '{"query":{"bool":{"filter":[{"term":{"userId":"user-1"}}]}}}'
-          echo "terms status only:";  Q '{"query":{"bool":{"filter":[{"terms":{"status":["scheduled"]}}]}}}'
-          echo "term status only:";   Q '{"query":{"bool":{"filter":[{"term":{"status":"scheduled"}}]}}}'
-          echo "must lunch fuzzy:";   Q '{"query":{"bool":{"must":[{"multi_match":{"query":"lunch","fields":["subject^2","recipient","body"],"fuzziness":"AUTO"}}]}}}'
-          echo "must lunch nofuzz:";  Q '{"query":{"bool":{"must":[{"multi_match":{"query":"lunch","fields":["subject^2","recipient","body"]}}]}}}'
-          echo "filter+must nofuzz:"; Q '{"query":{"bool":{"filter":[{"term":{"userId":"user-1"}},{"terms":{"status":["scheduled"]}}],"must":[{"multi_match":{"query":"lunch","fields":["subject^2","recipient","body"]}}]}}}'
-          echo "must-only term clauses:"; Q '{"query":{"bool":{"must":[{"term":{"userId":"user-1"}},{"terms":{"status":["scheduled"]}},{"multi_match":{"query":"lunch","fields":["subject^2","recipient","body"],"fuzziness":"AUTO"}}]}}}'
-          echo "match_all ids:"; Q '{"query":{"match_all":{}}}'
-          echo "invoice combined:"; Q '{"query":{"bool":{"filter":[{"term":{"userId":"user-1"}},{"terms":{"status":["scheduled","sent"]}}],"must":[{"multi_match":{"query":"invoice","fields":["subject^2","recipient","body"],"fuzziness":"AUTO"}}]}}}'
-          echo "doc id-a:"; curl -s -u 'admin:Complexpass#123' localhost:4080/es/emails/_doc/id-a | head -c 600; echo
+          F='"filter":[{"term":{"userId":"user-1"}},{"terms":{"status":["scheduled"]}}]'
+          echo "A bool.must match subject:"; Q '{"query":{"bool":{"must":[{"match":{"subject":"lunch"}}]}}}'
+          echo "B bool.must query_string:";  Q '{"query":{"bool":{"must":[{"query_string":{"query":"lunch","fields":["subject","recipient","body"]}}]}}}'
+          echo "C bool.must query_string no fields:"; Q '{"query":{"bool":{"must":[{"query_string":{"query":"lunch"}}]}}}'
+          echo "D filter+must match:";  Q '{"query":{"bool":{'"$F"',"must":[{"match":{"subject":"lunch"}}]}}}'
+          echo "E filter+must query_string:"; Q '{"query":{"bool":{'"$F"',"must":[{"query_string":{"query":"lunch","fields":["subject","recipient","body"]}}]}}}'
+          echo "F filter+should multi_match:"; Q '{"query":{"bool":{'"$F"',"should":[{"multi_match":{"query":"lunch","fields":["subject","body"]}}],"minimum_should_match":1}}}'
+          echo "G filter+must wildcard-qs lunch*:"; Q '{"query":{"bool":{'"$F"',"must":[{"query_string":{"query":"lunch*","fields":["subject","recipient","body"]}}]}}}'
+          echo "H must multi_match nested bool:"; Q '{"query":{"bool":{'"$F"',"must":[{"bool":{"should":[{"match":{"subject":"lunch"}},{"match":{"body":"lunch"}}]}}]}}}'
+          echo "I top-level multi_match:"; Q '{"query":{"multi_match":{"query":"lunch","fields":["subject","body"]}}}'
