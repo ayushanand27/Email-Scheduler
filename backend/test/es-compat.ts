@@ -14,6 +14,8 @@ console.error = (...a: unknown[]) => {
 
 async function main() {
   const { ensureIndex, indexEmails, updateEmailStatus, searchEmailIds } = await import("../src/search");
+  const { pool, migrate } = await import("../src/db");
+  await migrate();
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const checks: [string, boolean, string?][] = [];
   const docs = ["a", "b", "c"].map((k, i) => ({
@@ -25,6 +27,14 @@ async function main() {
     status: "scheduled",
     scheduledAt: new Date(Date.now() + 3600_000).toISOString(),
   }));
+  // updateEmailStatus re-indexes from MySQL, so the rows must exist there too.
+  for (const d of docs) {
+    await pool.query(
+      `REPLACE INTO emails (id, user_id, sender_id, recipient, subject, body, scheduled_at, hourly_limit)
+       VALUES (?,?,?,?,?,?,?,?)`,
+      [d.id, d.userId, "sender-x", d.recipient, d.subject, d.body, new Date(d.scheduledAt), 50]
+    );
+  }
   await ensureIndex();
   await ensureIndex(); // second call must not fail (index already exists)
   await indexEmails(docs);
@@ -34,6 +44,7 @@ async function main() {
   checks.push(["search does not return other mails", !hit.ids.includes("id-b"), JSON.stringify(hit)]);
   const other = await searchEmailIds("user-1", "lunch", ["scheduled"], 10);
   checks.push(["user filter hides another user's mail", other.engine === "elasticsearch" && other.ids.includes("id-b") && !other.ids.includes("id-c"), JSON.stringify(other)]);
+  await pool.query("UPDATE emails SET status='sent', sent_at=NOW(3) WHERE id='id-a'");
   await updateEmailStatus("id-a", { status: "sent", sentAt: new Date().toISOString() });
   await wait(2500);
   const sent = await searchEmailIds("user-1", "invoice", ["sent"], 10);
@@ -45,6 +56,7 @@ async function main() {
     console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : "  -> " + info}`);
     if (!ok) failed++;
   }
+  await pool.end();
   process.exit(failed ? 1 : 0);
 }
 main().catch((e) => {

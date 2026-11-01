@@ -5,12 +5,21 @@ on:
   workflow_dispatch:
   push:
     branches: [hardening]
-    paths: [".github/workflows/es-compat.yml", "backend/test/es-compat.ts"]
+    paths: [".github/workflows/es-compat.yml", "backend/test/es-compat.ts", "backend/src/search.ts"]
 permissions:
   contents: read
 jobs:
   zinc:
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: escompat
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot" --health-interval=5s --health-timeout=5s --health-retries=20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,6 +39,10 @@ jobs:
           ES_URL: http://localhost:4080/es
           ES_USERNAME: admin
           ES_PASSWORD: Complexpass#123
+          MYSQL_HOST: 127.0.0.1
+          MYSQL_USER: root
+          MYSQL_PASSWORD: root
+          MYSQL_DATABASE: escompat
         run: npx tsx test/es-compat.ts
       - name: Query variants (diagnosis)
         if: always()

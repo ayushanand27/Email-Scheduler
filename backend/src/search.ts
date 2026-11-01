@@ -77,7 +77,27 @@ export async function updateEmailStatus(
 ): Promise<void> {
   if (!es) return;
   try {
-    await es.update({ index: INDEX, id, doc: patch, doc_as_upsert: false });
+    // Re-index the whole document from MySQL instead of a partial update: it works on Elasticsearch
+    // and also on compatible engines (ZincSearch replaces the document on a partial update).
+    const [rows] = await pool.query<RowDataPacket[]>(
+      "SELECT id, user_id, recipient, subject, body, status, scheduled_at, sent_at FROM emails WHERE id = ?",
+      [id]
+    );
+    const r = rows[0];
+    if (!r) return;
+    const iso = (v: unknown) => (v ? new Date(v as string | Date).toISOString() : null);
+    await indexEmails([
+      {
+        id: r.id,
+        userId: r.user_id,
+        recipient: r.recipient,
+        subject: r.subject,
+        body: r.body,
+        status: patch.status ?? r.status,
+        scheduledAt: patch.scheduledAt ?? (iso(r.scheduled_at) as string),
+        sentAt: patch.sentAt !== undefined ? patch.sentAt : iso(r.sent_at),
+      },
+    ]);
   } catch (err) {
     console.error("[search] update failed:", (err as Error).message);
   }
@@ -102,12 +122,17 @@ export async function searchEmailIds(
         query: {
           bool: {
             filter: [{ term: { userId } }, { terms: { status: statuses } }],
+            // A should-list inside must (same meaning as one multi_match). ZincSearch does not run
+            // a multi_match placed directly inside bool.must, but runs this form; Elasticsearch runs both.
             must: [
               {
-                multi_match: {
-                  query: q,
-                  fields: ["subject^2", "recipient", "body"],
-                  fuzziness: "AUTO",
+                bool: {
+                  should: [
+                    { match: { subject: { query: q, boost: 2, fuzziness: "AUTO" } } },
+                    { match: { recipient: { query: q, fuzziness: "AUTO" } } },
+                    { match: { body: { query: q, fuzziness: "AUTO" } } },
+                  ],
+                  minimum_should_match: 1,
                 },
               },
             ],
