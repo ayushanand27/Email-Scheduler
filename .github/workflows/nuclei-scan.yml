@@ -1,0 +1,26 @@
+# Free Nuclei scan: known-vulnerability and misconfiguration templates against the live app.
+# Intrusive, fuzzing and denial-of-service templates are excluded and the request rate is low.
+name: nuclei-scan
+
+on:
+  push:
+    branches: [hardening]
+    paths: [".github/workflows/nuclei-scan.yml"]
+  workflow_dispatch:
+  schedule:
+    - cron: "15 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  nuclei:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run Nuclei
+        run: |
+          docker run --rm projectdiscovery/nuclei:latest \
+            -u https://outbox-scheduler.agreeableglacier-6a4de57b.eastasia.azurecontainerapps.io \
+            -severity info,low,medium,high,critical \
+            -etags dos,fuzz,intrusive,bruteforce \
+            -rate-limit 20 -concurrency 5 -stats=false
