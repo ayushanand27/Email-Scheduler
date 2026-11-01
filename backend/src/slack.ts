@@ -14,7 +14,7 @@ import type { RowDataPacket } from "mysql2";
 import { config } from "./config";
 import { pool } from "./db";
 import { redis } from "./redis";
-import { requireAuth } from "./auth";
+import { requireAuth, sessionUser } from "./auth";
 
 export const slackRouter = Router();
 
@@ -44,6 +44,9 @@ slackRouter.get("/callback", async (req, res) => {
     // One-time: the state is deleted as it is read, so the same link cannot be used twice.
     const uid = await redis.getdel(`slack-state:${state}`);
     if (!uid) return back("failed");
+    // The person who approves must be the one who started the flow, otherwise a forwarded link would
+    // attach someone else's Slack channel to this account.
+    if (sessionUser(req)?.id !== uid) return back("failed");
     const resp = await fetch("https://slack.com/api/oauth.v2.access", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },

@@ -30,7 +30,7 @@ declare module "express-serve-static-core" {
 
 const COOKIE = "session";
 const STATE_COOKIE = "oauth_state";
-const isProd = config.BACKEND_URL.startsWith("https://");
+const isProd = config.NODE_ENV === "production" || config.BACKEND_URL.startsWith("https://");
 
 const oauth = new OAuth2Client(
   config.GOOGLE_CLIENT_ID,
@@ -120,11 +120,14 @@ export async function upsertUser(p: {
     return { id: rows[0].id, email: p.email, name: p.name, avatar: p.avatar };
   }
   const id = randomUUID();
+  // Two first logins can arrive together: the unique google_sub key decides, the loser just updates.
   await pool.query(
-    "INSERT INTO users (id, google_sub, email, name, avatar) VALUES (?,?,?,?,?)",
+    `INSERT INTO users (id, google_sub, email, name, avatar) VALUES (?,?,?,?,?)
+     ON DUPLICATE KEY UPDATE email=VALUES(email), name=VALUES(name), avatar=VALUES(avatar)`,
     [id, p.sub, p.email, p.name, p.avatar]
   );
-  return { id, email: p.email, name: p.name, avatar: p.avatar };
+  const [again] = await pool.query<RowDataPacket[]>("SELECT id FROM users WHERE google_sub = ?", [p.sub]);
+  return { id: again[0].id, email: p.email, name: p.name, avatar: p.avatar };
 }
 
 export function signSession(user: SessionUser): string {
@@ -138,6 +141,19 @@ function setSession(res: Response, user: SessionUser) {
     secure: isProd,
     maxAge: 7 * 24 * 3600 * 1000,
   });
+}
+
+/** The logged-in user of a request (cookie or Bearer token), or null. Does not send a response. */
+export function sessionUser(req: Request): SessionUser | null {
+  const header = req.headers.authorization;
+  const token = (header?.startsWith("Bearer ") ? header.slice(7) : undefined) ?? (req.cookies?.[COOKIE] as string | undefined);
+  if (!token) return null;
+  try {
+    const u = jwt.verify(token, config.JWT_SECRET, { algorithms: ["HS256"] }) as SessionUser;
+    return { id: u.id, email: u.email, name: u.name, avatar: u.avatar };
+  } catch {
+    return null;
+  }
 }
 
 /** Session from the httpOnly cookie (browser) or an `Authorization: Bearer` header (Postman). */

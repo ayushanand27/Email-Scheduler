@@ -29,10 +29,13 @@ const MAX_STORED_CHARS_PER_REQUEST = 100_000_000; // about 100 MB of body text a
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const scheduleSchema = z.object({
-  subject: z.string().trim().min(1, "Subject is required").max(998),
+  subject: z.string().trim().min(1, "Subject is required").max(998).refine((s) => !/[\r\n]/.test(s), "Subject must be a single line"),
   body: z.string().trim().min(1, "Body is required").max(200_000, "Body is too long (200,000 characters at most)"),
   recipients: z.array(z.string()).min(1, "Add at least one recipient").max(5000),
-  startTime: z.string().datetime({ offset: true }),
+  startTime: z
+    .string()
+    .datetime({ offset: true })
+    .refine((t) => new Date(t).getTime() < Date.now() + 366 * 24 * 3600 * 1000, "Start time must be within the next year"),
   delayBetweenSeconds: z.number().min(0).max(3600),
   hourlyLimit: z.number().int().min(1).max(100000).optional(),
   senderId: z.string().optional(),

@@ -39,7 +39,8 @@ export async function ensureSenders(userId: string): Promise<SenderRow[]> {
     // senders; the other waits, then sees them and creates nothing.
     const conn = await pool.getConnection();
     try {
-      await conn.query("SELECT GET_LOCK(?, 30)", [`senders:${userId}`]);
+      const [lock] = await conn.query<RowDataPacket[]>("SELECT GET_LOCK(?, 30) AS got", [`senders:${userId}`]);
+      if (Number(lock[0].got) !== 1) throw new Error("Could not set up sender mailboxes right now, try again");
       [rows] = await pool.query<SenderRow[]>(
         "SELECT id, email FROM senders WHERE user_id = ? ORDER BY created_at",
         [userId]
@@ -64,7 +65,14 @@ sendersRouter.get("/", async (req, res) => {
   res.json({ senders: await ensureSenders(req.user!.id) });
 });
 
+/** Most mailboxes one user may have (each one adds its own hourly limit and an SMTP connection). */
+const MAX_SENDERS_PER_USER = 5;
+
 sendersRouter.post("/", async (req, res) => {
+  const [counted] = await pool.query<RowDataPacket[]>("SELECT COUNT(*) AS n FROM senders WHERE user_id = ?", [req.user!.id]);
+  if (Number(counted[0].n) >= MAX_SENDERS_PER_USER) {
+    return res.status(429).json({ error: `At most ${MAX_SENDERS_PER_USER} sender mailboxes per user` });
+  }
   await createSender(req.user!.id);
   res.status(201).json({ senders: await ensureSenders(req.user!.id) });
 });
