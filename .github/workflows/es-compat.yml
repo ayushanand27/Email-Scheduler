@@ -31,9 +31,17 @@ jobs:
           ES_USERNAME: admin
           ES_PASSWORD: Complexpass#123
         run: npx tsx test/es-compat.ts
-      - name: Dump what Zinc holds (diagnosis)
+      - name: Query variants (diagnosis)
         if: always()
         run: |
-          curl -s -u 'admin:Complexpass#123' -H 'Content-Type: application/json' localhost:4080/es/emails/_search -d '{"size":10,"query":{"match_all":{}}}' | head -c 3000; echo
-          curl -s -u 'admin:Complexpass#123' -H 'Content-Type: application/json' localhost:4080/es/emails/_search -d '{"query":{"bool":{"filter":[{"term":{"userId":"user-1"}},{"terms":{"status":["scheduled"]}}],"must":[{"multi_match":{"query":"lunch","fields":["subject^2","recipient","body"],"fuzziness":"AUTO"}}]}}}' | head -c 1500; echo
-          curl -s -u 'admin:Complexpass#123' -H 'Content-Type: application/json' localhost:4080/es/emails/_search -d '{"query":{"multi_match":{"query":"lunch","fields":["subject","body"]}}}' | head -c 1500; echo
+          Q() { curl -s -u 'admin:Complexpass#123' -H 'Content-Type: application/json' localhost:4080/es/emails/_search -d "$1" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['hits']['total']['value'], [h['_id'] for h in d['hits']['hits']])"; }
+          echo "term userId only:";   Q '{"query":{"bool":{"filter":[{"term":{"userId":"user-1"}}]}}}'
+          echo "terms status only:";  Q '{"query":{"bool":{"filter":[{"terms":{"status":["scheduled"]}}]}}}'
+          echo "term status only:";   Q '{"query":{"bool":{"filter":[{"term":{"status":"scheduled"}}]}}}'
+          echo "must lunch fuzzy:";   Q '{"query":{"bool":{"must":[{"multi_match":{"query":"lunch","fields":["subject^2","recipient","body"],"fuzziness":"AUTO"}}]}}}'
+          echo "must lunch nofuzz:";  Q '{"query":{"bool":{"must":[{"multi_match":{"query":"lunch","fields":["subject^2","recipient","body"]}}]}}}'
+          echo "filter+must nofuzz:"; Q '{"query":{"bool":{"filter":[{"term":{"userId":"user-1"}},{"terms":{"status":["scheduled"]}}],"must":[{"multi_match":{"query":"lunch","fields":["subject^2","recipient","body"]}}]}}}'
+          echo "must-only term clauses:"; Q '{"query":{"bool":{"must":[{"term":{"userId":"user-1"}},{"terms":{"status":["scheduled"]}},{"multi_match":{"query":"lunch","fields":["subject^2","recipient","body"],"fuzziness":"AUTO"}}]}}}'
+          echo "match_all ids:"; Q '{"query":{"match_all":{}}}'
+          echo "invoice combined:"; Q '{"query":{"bool":{"filter":[{"term":{"userId":"user-1"}},{"terms":{"status":["scheduled","sent"]}}],"must":[{"multi_match":{"query":"invoice","fields":["subject^2","recipient","body"],"fuzziness":"AUTO"}}]}}}'
+          echo "doc id-a:"; curl -s -u 'admin:Complexpass#123' localhost:4080/es/emails/_doc/id-a | head -c 600; echo
