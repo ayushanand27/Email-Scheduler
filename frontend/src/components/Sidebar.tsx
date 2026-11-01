@@ -7,6 +7,7 @@ import { SlackConnect } from "./SlackConnect";
 import { ChevronDownIcon, ClockIcon, SendIcon } from "./icons";
 import { api } from "../lib/api";
 
+/** Left navigation: tab switch with live counts, Slack connect, queue dashboard link and account menu. */
 export function Sidebar({
   view,
   counts,

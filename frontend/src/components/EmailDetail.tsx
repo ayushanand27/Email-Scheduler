@@ -8,6 +8,7 @@ import { ArchiveIcon, ArrowLeftIcon, ChevronDownIcon, StarIcon, TrashIcon } from
 const when = (iso: string) =>
   new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
+/** Full view of one email: recipient, subject, status, error text, preview link and the rendered body. */
 export function EmailDetail({ email, onBack }: { email: EmailItem; onBack: () => void }) {
   const { user } = useAuth();
   const toast = useToast();

@@ -1,3 +1,4 @@
+/** reconcile.ts - safety net that makes MySQL and Redis agree again after a crash or restart. */
 import type { RowDataPacket } from "mysql2";
 import { pool } from "./db";
 import { enqueueMany, type PlannedJob } from "./queue";

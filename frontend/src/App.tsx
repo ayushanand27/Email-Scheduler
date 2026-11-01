@@ -7,6 +7,7 @@ import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Compose from "./pages/Compose";
 
+/** Who is logged in, shared with every component through React context. */
 interface AuthState {
   user: User | null;
   logout: () => Promise<void>;
@@ -14,6 +15,7 @@ interface AuthState {
 const AuthContext = createContext<AuthState>({ user: null, logout: async () => {} });
 export const useAuth = () => useContext(AuthContext);
 
+/** Root component: loads the session once, then routes between Login, Dashboard and Compose. */
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);

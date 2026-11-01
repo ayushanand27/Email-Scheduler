@@ -4,6 +4,7 @@ import {
   OutdentIcon, QuoteIcon, RedoIcon, StrikeIcon, UnderlineIcon, UndoIcon,
 } from "./icons";
 
+/** One toolbar button: the document.execCommand to run and its optional argument. */
 type Tool = { title: string; cmd: string; arg?: string; icon: ReactNode };
 const I = 18;
 
@@ -35,6 +36,7 @@ const GROUPS: Tool[][] = [
 const btn = "flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100";
 
 /** Small rich-text editor on contentEditable. Emits HTML through onChange. */
+/** Minimal rich-text editor (bold, lists, links...) that reports its HTML through onChange. */
 export function RichEditor({ onChange }: { onChange: (html: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
 

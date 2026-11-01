@@ -4,6 +4,7 @@ import { htmlToPreview } from "../lib/text";
 import { EmptyState, Spinner, StatusBadge } from "./ui";
 import { StarIcon } from "./icons";
 
+/** List of email rows for the current tab, with loading and empty states. */
 export function EmailList({
   view,
   items,

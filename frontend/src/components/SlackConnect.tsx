@@ -5,6 +5,7 @@ import { Button } from "./ui";
 import { useToast } from "./Toast";
 
 /** "Connect Slack" runs the real Slack OAuth flow; the backend stores the webhook for this user. */
+/** Shows whether Slack is connected and starts the Slack OAuth flow for failure alerts. */
 export function SlackConnect() {
   const toast = useToast();
   const [status, setStatus] = useState<SlackStatus | null>(null);

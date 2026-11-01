@@ -8,8 +8,10 @@ import { EmailList } from "../components/EmailList";
 import { EmailDetail } from "../components/EmailDetail";
 import { useToast } from "../components/Toast";
 
+/** How often the lists and counts refresh themselves, in milliseconds. */
 const POLL_MS = 5000;
 
+/** Dashboard: Scheduled/Sent tabs, search, pagination and the detail view; polls the API. */
 export default function Dashboard() {
   const toast = useToast();
   const [view, setView] = useState<View>("scheduled");

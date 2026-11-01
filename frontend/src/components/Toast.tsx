@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 
+/** Small pop-up messages (success / error / info). useToast() returns the function to show one. */
 type Kind = "success" | "error" | "info";
 interface ToastItem {
   id: number;
@@ -16,6 +17,7 @@ const COLORS: Record<Kind, string> = {
   info: "bg-slate-800",
 };
 
+/** Wrap the app once; it renders the toasts and removes each after 4.5 seconds. */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
 

@@ -13,12 +13,14 @@ import type {
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? "";
 
+/** Error thrown for a non-2xx API answer; carries the HTTP status. */
 export class ApiError extends Error {
   constructor(message: string, public status: number) {
     super(message);
   }
 }
 
+/** fetch wrapper: sends the session cookie, parses JSON and turns failures into ApiError. */
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     credentials: "include",
@@ -30,6 +32,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
+/** Every backend call the UI makes, in one place. */
 export const api = {
   me: () => request<{ user: User }>("/api/me").then((r) => r.user),
   logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST" }),

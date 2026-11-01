@@ -1,3 +1,4 @@
+/** Shapes of the data exchanged with the backend API. */
 export interface User {
   id: string;
   email: string;

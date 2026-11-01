@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 const FIELD =
   "h-14 w-full rounded-xl bg-[#f4f6f6] px-5 text-base text-slate-800 outline-none placeholder:text-slate-500 focus:ring-2 focus:ring-brand-500/30";
 
+/** Login page: one button that starts the Google OAuth flow on the server. */
 export default function Login() {
   const failed = new URLSearchParams(window.location.search).get("error");
   const [notice, setNotice] = useState("");

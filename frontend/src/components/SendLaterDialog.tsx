@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CalendarIcon } from "./icons";
 
+/** Tomorrow at the given time (or the current time of day when no hour is given). */
 function tomorrowAt(h?: number, m = 0): Date {
   const d = new Date();
   d.setDate(d.getDate() + 1);
@@ -9,11 +10,13 @@ function tomorrowAt(h?: number, m = 0): Date {
   return d;
 }
 
+/** Format a Date for a datetime-local input (local time, minute precision). */
 function inputValue(d: Date): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+/** Quick choices shown in the dialog (tomorrow, 10:00 AM, 11:00 AM, 3:00 PM). */
 export const PRESETS: { label: string; at: () => Date }[] = [
   { label: "Tomorrow", at: () => tomorrowAt() },
   { label: "Tomorrow, 10:00 AM", at: () => tomorrowAt(10) },
@@ -22,6 +25,7 @@ export const PRESETS: { label: string; at: () => Date }[] = [
 ];
 
 /** Popover from the Figma: custom date/time + presets. Done hands back the chosen start time. */
+/** Dialog to pick when the emails should start going out: a preset or a custom date and time. */
 export function SendLaterDialog({
   initial,
   onCancel,

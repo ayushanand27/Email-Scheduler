@@ -8,8 +8,13 @@ import { RichEditor } from "../components/RichEditor";
 import { SendLaterDialog } from "../components/SendLaterDialog";
 import { useToast } from "../components/Toast";
 
+/** Select value meaning "rotate through all my sender mailboxes". */
 const ALL = "__all__";
 
+/**
+ * Compose page: recipients (typed or CSV upload), subject, rich body, delay and hourly limit,
+ * then schedules the emails with the API. Validation of the limits is repeated on the server.
+ */
 export default function Compose() {
   const nav = useNavigate();
   const toast = useToast();
