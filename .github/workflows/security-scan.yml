@@ -3,6 +3,9 @@
 name: security-scan
 
 on:
+  push:
+    branches: [hardening]
+    paths: [".github/workflows/security-scan.yml"]
   workflow_dispatch:
     inputs:
       target:
