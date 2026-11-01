@@ -9,6 +9,7 @@ import { Client } from "@elastic/elasticsearch";
 import { config } from "./config";
 import { pool } from "./db";
 import type { RowDataPacket } from "mysql2";
+import { toBooleanQuery } from "./searchQuery";
 
 const INDEX = "emails";
 const es = config.ES_URL
@@ -118,6 +119,22 @@ export async function searchEmailIds(
       console.error("[search] ES query failed, falling back to MySQL:", (err as Error).message);
     }
   }
+  // 1) MySQL full-text search, ranked by relevance (used when Elasticsearch is off or failed).
+  const boolQuery = toBooleanQuery(q);
+  if (boolQuery) {
+    try {
+      const [ft] = await pool.query<RowDataPacket[]>(
+        `SELECT id FROM emails
+         WHERE user_id = ? AND status IN (?) AND MATCH(recipient, subject, body) AGAINST (? IN BOOLEAN MODE)
+         ORDER BY MATCH(recipient, subject, body) AGAINST (? IN BOOLEAN MODE) DESC, scheduled_at DESC LIMIT ?`,
+        [userId, statuses, boolQuery, boolQuery, limit]
+      );
+      if (ft.length > 0) return { ids: ft.map((r) => r.id as string), engine: "mysql" };
+    } catch (err) {
+      console.error("[search] full-text failed, using LIKE:", (err as Error).message);
+    }
+  }
+  // 2) LIKE fallback: short words, partial words inside a word, or no full-text index.
   const like = `%${q}%`;
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT id FROM emails

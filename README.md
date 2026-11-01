@@ -304,7 +304,7 @@ Two ways to run it. Both use the same image and only differ in environment varia
 | Web + worker | Azure Container Apps | Azure Container Apps |
 | MySQL | Azure Database for MySQL (flexible server) | Aiven free MySQL (`MYSQL_SSL_CA` = Aiven CA) |
 | Redis | Redis runs inside the same container: `EMBEDDED_REDIS=true` | Redis Cloud: `REDIS_URL=rediss://default:<pass>@<host>:<port>` |
-| Search | MySQL `LIKE` fallback (`ES_URL` empty) | Elastic Cloud: `ES_URL`, `ES_API_KEY` |
+| Search | MySQL full-text index, ranked (`ES_URL` empty) | Elastic Cloud: `ES_URL`, `ES_API_KEY` |
 | Outside services to watch | none | 3 (Aiven, Redis Cloud, Elastic Cloud) |
 
 Set `BACKEND_URL` and `FRONTEND_URL` to the same public https URL. Set `SLACK_REDIRECT_URI` to `<url>/api/slack/callback`.
@@ -331,7 +331,7 @@ Separately, the throw-away Ethereal mailbox of one sender was deleted by Etherea
 - **Continuous monitoring.** UptimeRobot checks `/health` every 5 minutes and sends an email alert on failure.
 - **Fewer moving parts.** MySQL moved to Azure (row counts verified equal before the switch: emails 1028, senders 8, users 4,
   slack_integrations 3). Redis now runs inside the app container (`docker-entrypoint.sh`, `EMBEDDED_REDIS=true`). Azure's Express
-  plan allows only one container per app, so a sidecar was not possible. Elasticsearch is optional and off (search falls back to MySQL).
+  plan allows only one container per app, so a sidecar was not possible. Elasticsearch is optional and off: search uses a MySQL full-text index (ranked, prefix matching, user text is sanitised before it reaches the query), with a plain `LIKE` search as a last fallback.
 - **Automatic image builds.** A GitHub Action builds and pushes the Docker image on every push to `hardening`.
 
 **Why embedded Redis is safe here.** Redis holds only the delayed-job timers and hourly counters. MySQL is the source of truth, and
@@ -339,7 +339,9 @@ Separately, the throw-away Ethereal mailbox of one sender was deleted by Etherea
 re-queued by themselves and sent (verified on the live app). The trade-off: a restart loses the in-flight hourly counters, so the
 per-sender limit window restarts.
 
-**Tests.** 20 unit tests pass and `tsc --noEmit` is clean. Both deployment modes use the same code; only environment variables differ.
+**Scaling out (free).** One copy is enough for this app. To run several copies, they must share one Redis (hourly limits and job timers). Point `REDIS_URL` at any shared Redis (for example the Redis Cloud free tier) and leave `EMBEDDED_REDIS` off; no code change is needed. Duplicate sends are blocked by the MySQL claim in either case.
+
+**Tests.** 26 unit tests pass and `tsc --noEmit` is clean. Both deployment modes use the same code; only environment variables differ.
 
 ---
 

@@ -9,6 +9,7 @@
  *   slack_integrations  the Slack webhook each user connected
  * migrate() runs on every start and only creates what is missing, so it is safe to repeat.
  */
+import type { RowDataPacket } from "mysql2";
 import mysql from "mysql2/promise";
 import { config } from "./config";
 
@@ -91,6 +92,20 @@ export async function migrate(): Promise<void> {
       INDEX idx_emails_user_status (user_id, status, scheduled_at),
       INDEX idx_emails_status_sched (status, scheduled_at)
     )`);
+
+  // Full-text search index (MySQL's built-in search, used when Elasticsearch is not configured).
+  // Best effort: if it can not be created, search falls back to LIKE and nothing else is affected.
+  try {
+    const [idx] = await pool.query<RowDataPacket[]>(
+      `SELECT 1 FROM information_schema.statistics
+        WHERE table_schema = DATABASE() AND table_name = 'emails' AND index_name = 'ft_emails_search' LIMIT 1`
+    );
+    if (idx.length === 0) {
+      await pool.query("ALTER TABLE emails ADD FULLTEXT INDEX ft_emails_search (recipient, subject, body)");
+    }
+  } catch (err) {
+    console.error("[db] full-text index not created, search will use LIKE:", (err as Error).message);
+  }
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS slack_integrations (

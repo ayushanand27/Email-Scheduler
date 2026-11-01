@@ -102,7 +102,7 @@ app.get("/health", async (_req, res) => {
     if (failed >= 3 && sent === 0) {
       return res.status(503).json({ status: "degraded", error: "sending is failing", recentFailed: failed });
     }
-    res.json({ status: "ok", search: searchEnabled ? "elasticsearch" : "mysql-fallback", recentSent: sent, recentFailed: failed });
+    res.json({ status: "ok", search: searchEnabled ? "elasticsearch" : "mysql-fulltext", recentSent: sent, recentFailed: failed });
   } catch (err) {
     res.status(503).json({ status: "down", error: (err as Error).message });
   }
