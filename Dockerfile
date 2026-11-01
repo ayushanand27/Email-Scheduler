@@ -10,10 +10,13 @@ RUN npm run build
 
 FROM node:20-alpine
 # redis is only started when EMBEDDED_REDIS=true (see docker-entrypoint.sh)
-RUN apk add --no-cache redis
+# upgrade OS packages to their patched versions, then add redis
+RUN apk upgrade --no-cache && apk add --no-cache redis
 WORKDIR /app/backend
 COPY backend/package*.json ./
-RUN npm ci --omit=dev --ignore-scripts
+RUN npm ci --omit=dev --ignore-scripts \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /opt/yarn* /usr/local/bin/yarn* /root/.npm
+# npm is removed above: the app is started with tsx directly, and a package manager has no job in a running container.
 COPY backend/src ./src
 COPY backend/tsconfig.json ./
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh

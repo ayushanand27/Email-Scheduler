@@ -6,4 +6,4 @@ if [ "$EMBEDDED_REDIS" = "true" ]; then
   i=0; until redis-cli -h 127.0.0.1 ping >/dev/null 2>&1 || [ $i -ge 20 ]; do i=$((i+1)); sleep 0.5; done
   export REDIS_URL="redis://127.0.0.1:6379"
 fi
-exec npm start
+exec ./node_modules/.bin/tsx src/server.ts
