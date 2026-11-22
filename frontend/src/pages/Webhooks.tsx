@@ -97,12 +97,13 @@ export default function Webhooks() {
           <Input id="wh-url" type="url" required placeholder="https://example.com/outbox-webhook" value={url} onChange={(e) => setUrl(e.target.value)} />
           <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
             {ALL_EVENTS.map((ev) => (
-              <label key={ev} className="flex items-center gap-2">
-                <input type="checkbox" checked={events.includes(ev)} onChange={() => toggle(ev)} />
-                <span>
-                  <code className="rounded bg-slate-100 px-1">{ev}</code> <span className="text-slate-500">{EVENT_HELP[ev]}</span>
-                </span>
-              </label>
+              <div key={ev} className="flex items-center gap-2">
+                <input id={`wh-ev-${ev}`} type="checkbox" checked={events.includes(ev)} onChange={() => toggle(ev)} />
+                <label htmlFor={`wh-ev-${ev}`} className="rounded bg-slate-100 px-1 font-mono">
+                  {ev}
+                </label>
+                <span className="text-slate-500">{EVENT_HELP[ev]}</span>
+              </div>
             ))}
           </div>
           <Button type="submit" loading={busy}>

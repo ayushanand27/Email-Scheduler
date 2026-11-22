@@ -113,7 +113,10 @@ async function login(email: string) {
   cookie = (r.headers.get("set-cookie") ?? "").split(";")[0];
 }
 async function call<T = any>(path: string, init?: RequestInit): Promise<{ status: number; data: T }> {
-  const r = await fetch(`${BASE}${path}`, {
+  // only ever call our own server: resolve the path against BASE and refuse any other origin
+  const target = new URL(path, BASE);
+  if (target.origin !== new URL(BASE).origin) throw new Error(`refusing to call ${target.origin}`);
+  const r = await fetch(target, {
     ...init,
     headers: { "Content-Type": "application/json", Cookie: cookie, ...(init?.headers ?? {}) },
   });
