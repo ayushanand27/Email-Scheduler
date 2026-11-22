@@ -15,6 +15,7 @@ import { createRedis, incrWithTtl, releaseSlot, takeSlot } from "./redis";
 import type { EmailJobData } from "./queue";
 import { updateEmailStatus } from "./search";
 import { notifyRateLimitHit } from "./slack";
+import { emitRateLimited, emitWebhookEvent } from "./webhooks";
 import { HOUR_MS, hourWindowStart, nextHourWindowStart, overflowKey, overflowResumeAt, rateKey } from "./timing";
 
 interface EmailRow extends RowDataPacket {
@@ -117,15 +118,18 @@ export async function processEmail(job: Job<EmailJobData>, token?: string): Prom
     const windowStart = hourWindowStart(now);
     limitKey = rateKey(row.sender_id, windowStart);
     slot = await takeSlot(limitKey, row.hourly_limit, 2 * HOUR_MS);
-    alert = (resumeAtMs: number) =>
-      void notifyRateLimitHit({
+    alert = (resumeAtMs: number) => {
+      const info = {
         userId: row.user_id,
         senderId: row.sender_id,
         senderEmail: row.sender_email,
         limit: row.hourly_limit,
         windowStartMs: windowStart,
         resumeAtMs,
-      });
+      };
+      void notifyRateLimitHit(info);
+      void emitRateLimited(info); // the user's webhook, also once per sender per hour
+    };
 
     if (slot === -1) {
       // Window full: reserve a place in the next window that still has room (atomic counter),
@@ -168,7 +172,17 @@ export async function processEmail(job: Job<EmailJobData>, token?: string): Prom
         await new Promise((r) => setTimeout(r, 250 * attempt));
       }
     }
-    await updateEmailStatus(emailId, { status: "sent", sentAt: new Date().toISOString() });
+    const sentAt = new Date().toISOString();
+    await updateEmailStatus(emailId, { status: "sent", sentAt });
+    void emitWebhookEvent(row.user_id, "email.sent", {
+      emailId,
+      recipient: row.recipient,
+      subject: row.subject,
+      senderId: row.sender_id,
+      senderEmail: row.sender_email,
+      sentAt,
+      previewUrl,
+    });
     // This send used the last slot of the hour: tell Slack right now.
     if (slot === row.hourly_limit) alert(nextHourWindowStart(now));
     return "sent";
@@ -181,7 +195,18 @@ export async function processEmail(job: Job<EmailJobData>, token?: string): Prom
       `UPDATE emails SET status=?, error=?, claimed_at=NULL, sent_at=IF(?, NOW(3), NULL) WHERE id=?`,
       [status, message, lastAttempt, emailId]
     );
-    if (lastAttempt) await updateEmailStatus(emailId, { status: "failed" });
+    if (lastAttempt) {
+      await updateEmailStatus(emailId, { status: "failed" });
+      void emitWebhookEvent(row.user_id, "email.failed", {
+        emailId,
+        recipient: row.recipient,
+        subject: row.subject,
+        senderId: row.sender_id,
+        senderEmail: row.sender_email,
+        error: message,
+        attempts: job.attemptsMade + 1,
+      });
+    }
     throw err; // BullMQ retries with exponential backoff until attempts run out
   }
 }

@@ -70,3 +70,36 @@ export interface AppConfig {
   minDelayBetweenEmailsMs: number;
   workerConcurrency: number;
 }
+
+export type WebhookEvent = "email.sent" | "email.failed" | "sender.rate_limited";
+
+export interface WebhookEndpoint {
+  id: string;
+  url: string;
+  events: WebhookEvent[];
+  createdAt: string;
+}
+
+export type DeliveryStatus = "pending" | "delivered" | "failed";
+
+export interface WebhookDelivery {
+  id: string;
+  endpointId: string;
+  url: string | null;
+  eventId: string;
+  eventType: string;
+  status: DeliveryStatus;
+  attempts: number;
+  responseStatus: number | null;
+  error: string | null;
+  createdAt: string;
+  lastAttemptAt: string | null;
+  deliveredAt: string | null;
+}
+
+export interface DeliveryPage {
+  items: WebhookDelivery[];
+  total: number;
+  page: number;
+  pageSize: number;
+}

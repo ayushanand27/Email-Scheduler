@@ -109,6 +109,7 @@ Other routes:
 ```bash
 cd backend && npm test            # unit tests: hour windows, schedule planning, overflow slots, html→text
 cd backend && npx tsx test/e2e.ts # end-to-end on real Redis + MySQL (mail stubbed); needs both running
+cd backend && npx tsx test/webhooks-e2e.ts # outgoing webhooks: signatures, retries, delivery log, isolation (same needs)
 cd frontend && npm test           # CSV email extraction, preview text
 ```
 
@@ -250,6 +251,35 @@ Hour windows are UTC clock hours (`floor(now / 1h)`). For IST users a window the
 - At most one message is sent per sender per hour window, using Redis `SET NX`.
 - If the user has not connected Slack, nothing is sent and nothing crashes.
 - The webhook is read from MySQL on every alert. Connecting, disconnecting or reconnecting works immediately, without a restart or redeploy.
+
+### Outgoing webhooks
+Besides Slack, a user can register their own URL (**Webhooks** link in the sidebar, or `/api/webhooks`) and get a signed JSON `POST` when something happens.
+
+| Event | When |
+|---|---|
+| `email.sent` | an email was sent |
+| `email.failed` | an email failed after all its retries |
+| `sender.rate_limited` | a sender hit its hourly limit (once per sender per hour window) |
+| `webhook.test` | the **Send test** button |
+
+How it works:
+- The worker calls `emitWebhookEvent()`, which writes one row per subscribed URL into `webhook_deliveries` and adds one job to a **separate** BullMQ queue (`webhook-deliver`). A slow or broken customer URL therefore never delays emails, and emitting never throws into the email worker.
+- The delivery worker sends the JSON with an 8 s timeout. Any 2xx = delivered. Anything else (a non-2xx answer, a timeout, a network error) is retried with exponential backoff (10 s, 20 s, 40 s, 80 s, 160 s; 6 tries in all). After the last try the row is `failed`, and **Retry** in the delivery log sends it again.
+- Delivery is **at-least-once**. Every request has the same `X-Outbox-Event-Id` on every try, so the receiver can ignore a repeat.
+- **Signature:** `X-Outbox-Signature: t=<unix>,v1=<hex>` where `v1 = HMAC-SHA256(secret, "<t>.<raw body>")`. The time is inside the signed text and receivers should reject anything older than 5 minutes, which stops replays. The secret (`whsec_...`) is shown once when the URL is added. A copy-paste Node check is in the page and in `backend/src/webhookSign.ts` (`verifySignature`).
+- **SSRF protection** (our server calls a URL the user typed): only `https://` URLs, no credentials in the URL, and no address that points inside our network (localhost, 10.x, 172.16-31.x, 192.168.x, 169.254.x cloud metadata, IPv6 private ranges). The host is resolved and checked again on **every attempt**, redirects are never followed, and the response body is ignored. Known limit: the HTTP client resolves the name again when it connects, so a very fast DNS switch between the two lookups could still get through. The real fix for that is an egress proxy or a network rule. For local testing only, `WEBHOOK_ALLOW_PRIVATE=true` allows `http://` and localhost.
+- Each user can have at most 5 URLs (`WEBHOOK_MAX_ENDPOINTS_PER_USER`). Settings: `WEBHOOK_TIMEOUT_MS`, `WEBHOOK_RETRY_BASE_MS`, `WEBHOOK_ATTEMPTS`.
+
+Sample payload (`email.sent`):
+
+```json
+{
+  "id": "6f1c2a9e-...",
+  "type": "email.sent",
+  "created": "2026-11-22T06:10:00.000Z",
+  "data": { "emailId": "...", "recipient": "a@example.com", "subject": "Hello", "senderEmail": "x@ethereal.email", "sentAt": "2026-11-22T06:10:00.000Z", "previewUrl": "https://ethereal.email/message/..." }
+}
+```
 
 ### Behaviour with 1000+ emails at the same time
 - Scheduling is one validated request: bulk inserts and `addBulk` in chunks of 500. A 1000-row CSV schedules in well under a second.
