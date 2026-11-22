@@ -80,6 +80,11 @@ jobs:
   secrets:
     name: Secret scan (whole git history)
     runs-on: ubuntu-latest
+    # gitleaks lists the commits of a pull request through the API; without pull-requests: read it
+    # crashes with "Resource not accessible by integration" before it scans anything.
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

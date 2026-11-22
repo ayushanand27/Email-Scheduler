@@ -36,8 +36,9 @@ const env = {
 
 let server: ChildProcess | null = null;
 let failures = 0;
+const oneLine = (s: string) => s.replace(/[\r\n]+/g, " ");
 const check = (name: string, ok: boolean, extra = "") => {
-  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? "  (" + extra + ")" : ""}`);
+  console.log(oneLine(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? "  (" + extra + ")" : ""}`));
   if (!ok) failures++;
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -73,7 +74,12 @@ const receiver = http.createServer((req, res) => {
 });
 
 async function startServer() {
-  server = spawn("npx", ["tsx", "src/server.ts"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  // node (absolute path) runs tsx directly: no PATH lookup. detached = its own process group, so one kill stops everything.
+  server = spawn(process.execPath, ["node_modules/tsx/dist/cli.mjs", "src/server.ts"], {
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: true,
+  });
   server.stdout!.on("data", (d) => process.env.E2E_VERBOSE && process.stdout.write(d));
   server.stderr!.on("data", (d) => process.env.E2E_VERBOSE && process.stderr.write(d));
   for (let i = 0; i < 60; i++) {
@@ -87,8 +93,14 @@ async function startServer() {
   throw new Error("server did not start");
 }
 async function stopServer() {
-  server?.kill("SIGKILL");
-  await new Promise<void>((r) => spawn("pkill", ["-9", "-f", "tsx.*src/server.ts"]).on("close", () => r()));
+  if (server?.pid) {
+    try {
+      process.kill(-server.pid, "SIGKILL"); // the whole group: tsx and the server it started
+    } catch {
+      /* already gone */
+    }
+  }
+  await sleep(300);
 }
 
 let cookie = "";
@@ -119,8 +131,11 @@ const schedule = (recipients: string[], opts: { hourlyLimit?: number; senderId?:
       ...opts,
     }),
   });
+const enc = encodeURIComponent;
+const hookPath = (id: string, tail = "") => `/api/webhooks/${enc(id)}${tail}`;
+const retryPath = (deliveryId: string) => `/api/webhooks/deliveries/${enc(deliveryId)}/retry`;
 const deliveries = async (endpointId?: string) =>
-  (await call<{ items: any[] }>(`/api/webhooks/deliveries${endpointId ? `?endpointId=${endpointId}` : ""}`)).data.items;
+  (await call<{ items: any[] }>(`/api/webhooks/deliveries${endpointId ? `?endpointId=${enc(endpointId)}` : ""}`)).data.items;
 const createEndpoint = (path: string, events?: string[]) =>
   call<{ endpoint: { id: string }; secret: string; error?: string }>("/api/webhooks", {
     method: "POST",
@@ -143,7 +158,7 @@ async function main() {
   check("1. list never shows the secret", listed.data.endpoints.length === 1 && !JSON.stringify(listed.data).includes(ok.data.secret));
 
   // --- 2. test event: delivered and the signature verifies with the secret
-  await call(`/api/webhooks/${ok.data.endpoint.id}/test`, { method: "POST" });
+  await call(hookPath(ok.data.endpoint.id, "/test"), { method: "POST" });
   const gotTest = await waitFor(() => hits.some((h) => h.path === "/ok"), 8000);
   check("2. test event reaches the receiver", gotTest);
   const th = hits.find((h) => h.path === "/ok");
@@ -182,7 +197,7 @@ async function main() {
   const dd = (await deliveries(down.data.endpoint.id))[0];
   check("5. a permanently failing URL ends as failed after 4 attempts", failedEnd && dd.attempts === 4 && dd.responseStatus === 500, `attempts=${dd?.attempts}`);
   downPath = false;
-  const rr = await call(`/api/webhooks/deliveries/${dd.id}/retry`, { method: "POST" });
+  const rr = await call(retryPath(dd.id), { method: "POST" });
   const retried = await waitFor(async () => (await deliveries(down.data.endpoint.id)).some((d) => d.status === "delivered"), 10000);
   check("5. Retry after the receiver is fixed -> delivered", rr.status === 202 && retried);
 
@@ -194,14 +209,14 @@ async function main() {
   check("6. a 302 redirect is not followed and counts as a failure", redirFailed && rdd.responseStatus === 302);
 
   // --- 7. failed email -> email.failed, with the error
-  await call(`/api/webhooks/${redir.data.endpoint.id}`, { method: "DELETE" });
+  await call(hookPath(redir.data.endpoint.id), { method: "DELETE" });
   const failHook = await createEndpoint("/ok", ["email.failed"]);
   hits.length = 0;
   await schedule(["fail-me@example.test"]);
   const gotFailed = await waitFor(() => hits.some((h) => h.headers["x-outbox-event"] === "email.failed"), 40000);
   const fb = hits.find((h) => h.headers["x-outbox-event"] === "email.failed");
   check("7. a failed email sends email.failed with the error", gotFailed && JSON.parse(fb!.body).data.error.includes("simulated SMTP failure") && JSON.parse(fb!.body).data.attempts === 3);
-  await call(`/api/webhooks/${failHook.data.endpoint.id}`, { method: "DELETE" });
+  await call(hookPath(failHook.data.endpoint.id), { method: "DELETE" });
 
   // --- 8. hourly limit -> exactly one sender.rate_limited per sender per hour
   const msLeft = 3600000 - (Date.now() % 3600000);
@@ -221,9 +236,9 @@ async function main() {
   await login("other@example.test");
   const theirs = await deliveries();
   check("9. another user sees none of these deliveries", mine.length > 0 && theirs.length === 0);
-  const steal = await call(`/api/webhooks/deliveries/${mine[0].id}/retry`, { method: "POST" });
-  const stealDel = await call(`/api/webhooks/${rate.data.endpoint.id}`, { method: "DELETE" });
-  const stealTest = await call(`/api/webhooks/${rate.data.endpoint.id}/test`, { method: "POST" });
+  const steal = await call(retryPath(mine[0].id), { method: "POST" });
+  const stealDel = await call(hookPath(rate.data.endpoint.id), { method: "DELETE" });
+  const stealTest = await call(hookPath(rate.data.endpoint.id, "/test"), { method: "POST" });
   check("9. another user cannot retry, delete or test them (404)", steal.status === 404 && stealDel.status === 404 && stealTest.status === 404);
 
   // --- 10. validation
