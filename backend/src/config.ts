@@ -59,6 +59,15 @@ const schema = z.object({
   MAX_PENDING_EMAILS_PER_USER: z.coerce.number().int().min(1).default(20000),
   RECONCILE_INTERVAL_MS: z.coerce.number().int().min(0).default(300000),
 
+  // Outgoing webhooks. By default only public https URLs are allowed (SSRF protection). Set
+  // WEBHOOK_ALLOW_PRIVATE=true for local testing only: it allows http:// and localhost receivers.
+  WEBHOOK_ALLOW_PRIVATE: z.enum(["true", "false"]).default("false"),
+  WEBHOOK_MAX_ENDPOINTS_PER_USER: z.coerce.number().int().min(1).default(5),
+  WEBHOOK_TIMEOUT_MS: z.coerce.number().int().min(500).default(8000),
+  // First retry wait; it doubles each time (10s, 20s, 40s, 80s, 160s) for WEBHOOK_ATTEMPTS tries in all.
+  WEBHOOK_RETRY_BASE_MS: z.coerce.number().int().min(1).default(10000),
+  WEBHOOK_ATTEMPTS: z.coerce.number().int().min(1).default(6),
+
   MAIL_DRIVER: z.enum(["ethereal", "stub"]).default("ethereal"),
 
   // Folder with the built frontend (frontend/dist). When it exists the API also serves the UI,
@@ -77,3 +86,4 @@ if (config.NODE_ENV === "production" && config.DEV_LOGIN === "true") {
   throw new Error("DEV_LOGIN must never be enabled in production: it lets anyone log in as any email.");
 }
 export const QUEUE_NAME = "email-send";
+export const WEBHOOK_QUEUE_NAME = "webhook-deliver";

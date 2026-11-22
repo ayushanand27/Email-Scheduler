@@ -75,6 +75,8 @@ export async function sendMail(
   acc: SmtpAccount,
   msg: { id: string; to: string; subject: string; html: string }
 ): Promise<{ previewUrl: string | null }> {
+  // Test-only: the stub driver rejects addresses that start with "fail-", so tests can see the failure path.
+  if (config.MAIL_DRIVER === "stub" && msg.to.startsWith("fail-")) throw new Error("stub: simulated SMTP failure");
   const info = await transportFor(acc).sendMail({
     from: acc.email,
     to: msg.to,

@@ -91,6 +91,9 @@ export function Sidebar({
 
       <div className="mt-auto flex flex-col gap-2">
         <SlackConnect />
+        <Link to="/webhooks" className="px-1 text-sm text-brand-600 hover:underline">
+          Webhooks
+        </Link>
         <a href={api.queueDashboardUrl()} target="_blank" rel="noreferrer" className="px-1 text-sm text-brand-600 hover:underline">
           Queue dashboard ↗
         </a>

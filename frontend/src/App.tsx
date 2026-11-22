@@ -6,6 +6,7 @@ import { Spinner } from "./components/ui";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Compose from "./pages/Compose";
+import Webhooks from "./pages/Webhooks";
 
 /** Who is logged in, shared with every component through React context. */
 interface AuthState {
@@ -48,6 +49,7 @@ export default function App() {
         <Route path="/" element={user ? <Navigate to="/dashboard" replace /> : <Login />} />
         <Route path="/dashboard" element={guard(<Dashboard />)} />
         <Route path="/compose" element={guard(<Compose />)} />
+        <Route path="/webhooks" element={guard(<Webhooks />)} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AuthContext.Provider>

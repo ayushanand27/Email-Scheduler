@@ -6,7 +6,7 @@
  * (idempotent). Failed sends are retried 3 times with growing waits.
  */
 import { Queue } from "bullmq";
-import { QUEUE_NAME } from "./config";
+import { config, QUEUE_NAME, WEBHOOK_QUEUE_NAME } from "./config";
 import { createRedis } from "./redis";
 
 export interface EmailJobData {
@@ -49,3 +49,22 @@ export async function enqueueMany(jobs: PlannedJob[]): Promise<void> {
     );
   }
 }
+
+/** One job = one webhook delivery (a row in webhook_deliveries). */
+export interface WebhookJobData {
+  deliveryId: string;
+}
+
+/**
+ * Webhook deliveries have their own queue, so a slow or broken customer URL can never hold up
+ * sending emails. Retries use exponential backoff (see WEBHOOK_RETRY_BASE_MS / WEBHOOK_ATTEMPTS).
+ */
+export const webhookQueue = new Queue<WebhookJobData>(WEBHOOK_QUEUE_NAME, {
+  connection: createRedis(),
+  defaultJobOptions: {
+    attempts: config.WEBHOOK_ATTEMPTS,
+    backoff: { type: "exponential", delay: config.WEBHOOK_RETRY_BASE_MS },
+    removeOnComplete: { age: 24 * 3600, count: 5000 },
+    removeOnFail: { age: 7 * 24 * 3600 },
+  },
+});

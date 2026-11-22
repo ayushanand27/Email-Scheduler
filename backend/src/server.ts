@@ -25,13 +25,14 @@ import { config } from "./config";
 import { migrate, pool } from "./db";
 import { redis } from "./redis";
 import { authRouter, requireAdmin, requireAuth } from "./auth";
-import { emailQueue } from "./queue";
+import { emailQueue, webhookQueue } from "./queue";
 import { reconcile } from "./reconcile";
 import { ensureIndex, rebuildIndex, searchEnabled } from "./search";
 import { slackRouter } from "./slack";
 import { emailsRouter } from "./routes/emails";
 import { sendersRouter } from "./routes/senders";
 import { startWorker } from "./worker";
+import { startWebhookWorker, webhooksRouter } from "./webhooks";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 
@@ -130,12 +131,13 @@ app.get("/api/config", requireAuth, (_req, res) =>
 app.use("/api/emails", emailsRouter);
 app.use("/api/senders", sendersRouter);
 app.use("/api/slack", slackRouter);
+app.use("/api/webhooks", webhooksRouter);
 
 // Live BullMQ dashboard (real-time queue visibility). Requires a logged-in session, and, when
 // ADMIN_EMAILS is set, an admin email (the board shows every user's jobs).
 const boardAdapter = new ExpressAdapter();
 boardAdapter.setBasePath("/admin/queues");
-createBullBoard({ queues: [new BullMQAdapter(emailQueue)], serverAdapter: boardAdapter });
+createBullBoard({ queues: [new BullMQAdapter(emailQueue), new BullMQAdapter(webhookQueue)], serverAdapter: boardAdapter });
 app.use("/admin/queues", requireAuth, requireAdmin, boardAdapter.getRouter());
 
 // Production: serve the built React app from the same origin (one URL, no cross-site cookies).
@@ -192,6 +194,7 @@ async function main() {
   }
 
   const worker = config.RUN_WORKER === "true" ? startWorker() : null;
+  const webhookWorker = config.RUN_WORKER === "true" ? startWebhookWorker() : null;
   booted = true;
 
   // Safety net while running (not only at boot): releases emails stuck in 'sending' and queues any
@@ -206,6 +209,7 @@ async function main() {
   const shutdown = async () => {
     server.close();
     await worker?.close(); // lets in-flight jobs finish; waiting/delayed jobs stay in Redis
+    await webhookWorker?.close();
     process.exit(0);
   };
   process.on("SIGINT", shutdown);

@@ -9,6 +9,9 @@ import type {
   SlackStatus,
   User,
   View,
+  DeliveryPage,
+  WebhookEndpoint,
+  WebhookEvent,
 } from "./types";
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? "";
@@ -54,4 +57,17 @@ export const api = {
   slackStatus: () => request<SlackStatus>("/api/slack/status"),
   slackConnectUrl: () => request<{ url: string }>("/api/slack/connect").then((r) => r.url),
   slackDisconnect: () => request<{ ok: boolean }>("/api/slack/disconnect", { method: "DELETE" }),
+
+  webhooks: () =>
+    request<{ endpoints: WebhookEndpoint[]; eventTypes: WebhookEvent[] }>("/api/webhooks"),
+  createWebhook: (url: string, events: WebhookEvent[]) =>
+    request<{ endpoint: WebhookEndpoint; secret: string }>("/api/webhooks", {
+      method: "POST",
+      body: JSON.stringify({ url, events }),
+    }),
+  deleteWebhook: (id: string) => request<{ ok: boolean }>(`/api/webhooks/${id}`, { method: "DELETE" }),
+  testWebhook: (id: string) => request<{ deliveryId: string }>(`/api/webhooks/${id}/test`, { method: "POST" }),
+  webhookDeliveries: (page: number) => request<DeliveryPage>(`/api/webhooks/deliveries?page=${page}`),
+  retryDelivery: (id: string) =>
+    request<{ ok: boolean }>(`/api/webhooks/deliveries/${id}/retry`, { method: "POST" }),
 };

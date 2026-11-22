@@ -7,6 +7,8 @@
  *   senders             the Ethereal SMTP mailboxes (two per user, used round-robin)
  *   emails              one row per recipient; status = scheduled | sending | sent | failed
  *   slack_integrations  the Slack webhook each user connected
+ *   webhook_endpoints   the URLs a user wants us to call (with a signing secret each)
+ *   webhook_deliveries  one row per event per endpoint: the delivery log (status, attempts, HTTP answer)
  * migrate() runs on every start and only creates what is missing, so it is safe to repeat.
  */
 import type { RowDataPacket } from "mysql2";
@@ -125,5 +127,35 @@ export async function migrate(): Promise<void> {
       channel VARCHAR(255) NULL,
       team VARCHAR(255) NULL,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS webhook_endpoints (
+      id CHAR(36) PRIMARY KEY,
+      user_id CHAR(36) NOT NULL,
+      url VARCHAR(2048) NOT NULL,
+      secret VARCHAR(80) NOT NULL,
+      events VARCHAR(255) NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_wh_endpoints_user (user_id)
+    )`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS webhook_deliveries (
+      id CHAR(36) PRIMARY KEY,
+      endpoint_id CHAR(36) NOT NULL,
+      user_id CHAR(36) NOT NULL,
+      event_id CHAR(36) NOT NULL,
+      event_type VARCHAR(64) NOT NULL,
+      payload MEDIUMTEXT NOT NULL,
+      status ENUM('pending','delivered','failed') NOT NULL DEFAULT 'pending',
+      attempts INT NOT NULL DEFAULT 0,
+      response_status INT NULL,
+      error VARCHAR(500) NULL,
+      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+      last_attempt_at DATETIME(3) NULL,
+      delivered_at DATETIME(3) NULL,
+      INDEX idx_wh_deliveries_user (user_id, created_at),
+      INDEX idx_wh_deliveries_endpoint (endpoint_id)
     )`);
 }
